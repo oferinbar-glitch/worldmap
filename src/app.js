@@ -1,0 +1,909 @@
+(function(){
+"use strict";
+const D = window.DATA;
+const $ = id => document.getElementById(id);
+const DAY = 864e5;
+
+/* =============================== DATA =============================== */
+const CONT = {eu:"אירופה",as:"אסיה",af:"אפריקה",na:"צפון אמריקה",sa:"דרום אמריקה",oc:"אוקיאניה",an:"אנטארקטיקה"};
+const CONT_COLOR = {eu:"#7aa6d8",as:"#f4a261",af:"#e9c46a",na:"#86c98a",sa:"#c38bd6",oc:"#4fc9d9",an:"#f2f5f7"};
+const CONT_AL = {eu:["אירופה","אירופא"],as:["אסיה"],af:["אפריקה"],na:["צפון אמריקה","אמריקה הצפונית"],sa:["דרום אמריקה","אמריקה הדרומית"],oc:["אוקיאניה","אוקיאנה","אוסטרליה","אוסטרליה ואוקיאניה"],an:["אנטארקטיקה","אנטרקטיקה","אנטארקטידה","אנטארקטיקה"]};
+const CONT_ORDER = ["eu","as","af","na","sa","oc"];
+const OCEANS = {
+  pac:{he:"האוקיינוס השקט",al:["האוקיינוס השקט","השקט","שקט","האוקיאנוס השקט","האוקינוס השקט","פסיפי"],c:[165,12],short:"השקט"},
+  atl:{he:"האוקיינוס האטלנטי",al:["האוקיינוס האטלנטי","האטלנטי","אטלנטי","האוקיאנוס האטלנטי","האוקינוס האטלנטי"],c:[-38,22],short:"האטלנטי"},
+  ind:{he:"האוקיינוס ההודי",al:["האוקיינוס ההודי","ההודי","האוקיאנוס ההודי","האוקינוס ההודי"],c:[78,-22],short:"ההודי"},
+  arc:{he:"אוקיינוס הקרח הצפוני",al:["אוקיינוס הקרח הצפוני","הקרח הצפוני","קרח צפוני","ארקטי","האוקיינוס הארקטי","אוקיאנוס הקרח הצפוני","הצפוני"],c:[15,81],short:"הקרח הצפוני"},
+  sou:{he:"האוקיינוס הדרומי",al:["האוקיינוס הדרומי","הדרומי","אנטארקטי","האוקיאנוס הדרומי","האוקיינוס האנטארקטי"],c:[40,-63.5],short:"הדרומי"}
+};
+// lon/lat frames for continents (corners)
+const CFRAME = {eu:[[-25,34],[45,71]],as:[[25,-11],[150,56]],af:[[-26,-36],[58,38]],na:[[-168,6],[-52,72]],sa:[[-85,-57],[-33,13]],oc:[[110,-48],[-171,12]]};
+// frame overrides for countries whose main polygon is unhelpful
+const FOVR = {"Russia":[[27,42],[75,70]],"Kiribati":[[168,-5],[178,5]],"Tuvalu":[[176,-11],[182,-6]]};
+const POINT_OVR = {"Kiribati":[173.0,1.4],"Tuvalu":[179.2,-8.5]};
+
+const ITEMS = {};
+function nrm(s){
+  return (s||"").normalize("NFC").replace(/[֑-ׇ]/g,"").replace(/["'`״׳’‘“”]/g,"").replace(/[-־–_.,()]/g," ")
+    .replace(/ך/g,"כ").replace(/ם/g,"מ").replace(/ן/g,"נ").replace(/ף/g,"פ").replace(/ץ/g,"צ").replace(/\s+/g,"").toLowerCase().trim();
+}
+function strip(s){ return s.replace(/[וי]/g,""); }
+function addItem(id,he,al,kind,cont,chunk,tier){
+  const keys=[...new Set([he,...al].map(nrm))];
+  ITEMS[id]={id,he,kind,cont,chunk,tier,keys,skeys:keys.map(strip)};
+}
+for(const [id,cont,tier,title,mem] of D.chunks) for(const n of mem){
+  const parts=D.he[n].split("|"); addItem(n,parts[0],parts.slice(1),"country",cont,id,tier);
+}
+for(const c in CONT) addItem("C:"+c,CONT[c],CONT_AL[c],"cont",c,"s0","0");
+for(const o in OCEANS) addItem("O:"+o,OCEANS[o].he,OCEANS[o].al,"ocean",null,"s0","0");
+const UKSUB=[["UK:England","אנגליה",[]],["UK:Scotland","סקוטלנד",["סקוטלנדיה"]],["UK:Wales","ויילס",["וילס","ווילס","ויילז"]],["UK:NIreland","צפון אירלנד",["אירלנד הצפונית"]]];
+for(const [id,he,al] of UKSUB) addItem(id,he,al,"sub","eu","ukB","B");
+const isGeo=it=>it.kind==="country"||it.kind==="sub";
+
+const CHUNKS=[{id:"s0",cont:null,tier:"0",title:"יבשות ואוקיינוסים",items:[...Object.keys(CONT).map(c=>"C:"+c),...Object.keys(OCEANS).map(o=>"O:"+o)]}];
+for(const [id,cont,tier,title,mem] of D.chunks) CHUNKS.push({id,cont,tier,title,items:mem.slice()});
+CHUNKS.push({id:"ukB",cont:"eu",tier:"B",title:"בונוס: ארבע הארצות של בריטניה",items:UKSUB.map(x=>x[0])});
+const CH={}; CHUNKS.forEach(c=>CH[c.id]=c);
+const COUNTRIES=Object.values(ITEMS).filter(i=>i.kind==="country").map(i=>i.id);
+const TOTAL=COUNTRIES.length;
+const chunksOf=(cont,tier)=>CHUNKS.filter(c=>c.cont===cont&&c.tier===tier);
+const hasExam=cont=>chunksOf(cont,"K").length>=2;
+
+/* =============================== STORAGE =============================== */
+const KEY="blindmap_v1";
+let mem=null;
+function load(){ try{ const s=localStorage.getItem(KEY); if(s) return JSON.parse(s);}catch(e){} return mem; }
+function save(){ P.updated=Date.now(); mem=P; try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){} schedulePush(); }
+/* ---- cloud sync: each person's progress in their own private store, follows them across devices ---- */
+let cloudRef=null, cloudState="local", pushT=null, pushing=false, pushAgain=false;
+function schedulePush(){ if(!cloudRef||cloudState==="ro") return; clearTimeout(pushT); pushT=setTimeout(push,1500); }
+async function push(){
+  if(!cloudRef) return; if(pushing){ pushAgain=true; return; }
+  pushing=true;
+  try{ await cloudRef.set({p:JSON.parse(JSON.stringify(P))}); cloudState="cloud"; }
+  catch(e){ if(e&&e.code==="invalid_argument"){ cloudState="ro"; } else if(e&&e.code==="unavailable"){ setTimeout(schedulePush,4000); } }
+  pushing=false; updFoot();
+  if(pushAgain){ pushAgain=false; schedulePush(); }
+}
+function updFoot(){ const f=$("foot"); if(!f) return;
+  f.textContent = cloudState==="cloud" ? "☁ ההתקדמות נשמרת בחשבון שלך – אפשר להמשיך מכל מכשיר." :
+    cloudState==="ro" ? "ההתקדמות נשמרת רק במכשיר הזה (אין לך הרשאת כתיבה לאפליקציה). כדאי לגבות מדי פעם דרך ⚙." :
+    "ההתקדמות נשמרת בדפדפן במכשיר הזה. כדאי לגבות מדי פעם דרך ⚙.";
+}
+async function cloudInit(){
+  try{
+    for(let i=0;i<30&&!(window.claude&&window.claude.use);i++) await new Promise(r=>setTimeout(r,100));
+    if(!(window.claude&&window.claude.use)) return;
+    const [db,user]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);
+    if(!db||!user) return;
+    const uid=await user.id(); if(!uid) return;
+    const ref=db.doc("data/users/"+uid+"/progress");
+    const snap=await Promise.race([ref.get(),new Promise(r=>setTimeout(()=>r("timeout"),10000))]);
+    if(snap==="timeout") return;
+    cloudRef=ref;
+    const remote=snap&&snap.exists?snap.data():null;
+    const rp=remote&&remote.p;
+    if(rp&&typeof rp==="object"&&rp.chunks&&(rp.updated||0)>(P.updated||0)){
+      P=JSON.parse(JSON.stringify(rp)); fixP(); mem=P; try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){}
+      cloudState="cloud";
+      if($("modal").dataset.sticky&&P.name){ delete $("modal").dataset.sticky; closeSheet(); }
+      if(!$("home").classList.contains("hidden")) renderHome();
+    } else if(P.updated && (!rp || (P.updated||0)>(rp.updated||0))){ await push(); }
+    else cloudState="cloud";
+    updFoot();
+  }catch(e){}
+}
+let P=load()||{name:"",chunks:{},exams:{},srs:{},intro:{},days:[],created:Date.now()};
+function fixP(){ P.chunks=P.chunks||{};P.exams=P.exams||{};P.srs=P.srs||{};P.intro=P.intro||{};P.days=P.days||[]; }
+fixP();
+
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate();};
+function markDay(){ const t=today(); if(!P.days.includes(t)) P.days.push(t); if(P.days.length>400) P.days=P.days.slice(-400); }
+function streak(){
+  let n=0; const d=new Date();
+  const has=x=>P.days.includes(x.getFullYear()+"-"+(x.getMonth()+1)+"-"+x.getDate());
+  if(!has(d)) d.setDate(d.getDate()-1);
+  while(has(d)){ n++; d.setDate(d.getDate()-1); }
+  return n;
+}
+const INT=[0,1,3,7,14,30,60,120];
+function srsUpdate(id,ok){
+  const s=P.srs[id]||{b:0,d:0};
+  if(ok){ s.b=Math.min(s.b+1,7); } else { s.b=1; }
+  s.d=Date.now()+INT[s.b]*DAY - 3*3600e3; // a few hours slack
+  P.srs[id]=s;
+}
+const dueList=()=>Object.keys(P.srs).filter(id=>ITEMS[id]&&P.srs[id].d<=Date.now()).sort((a,b)=>P.srs[a].d-P.srs[b].d);
+const chunkLevel=id=>P.chunks[id]||0;
+const chunkDone=id=>chunkLevel(id)>=4;
+const learnedCountries=()=>COUNTRIES.filter(id=>chunkDone(ITEMS[id].chunk)).length;
+const longTerm=()=>COUNTRIES.filter(id=>P.srs[id]&&P.srs[id].b>=4).length;
+
+/* =============================== UNLOCK LOGIC =============================== */
+function examPassed(cont){ return !!(P.exams["ex_"+cont]&&P.exams["ex_"+cont].pass); }
+function kDone(cont){ return chunksOf(cont,"K").every(c=>chunkDone(c.id)); }
+function chunkAvail(id){
+  const c=CH[id]; if(id==="s0") return true;
+  if(!chunkDone("s0")) return false;
+  if(c.tier==="B") return chunkDone("eu1");
+  const list=chunksOf(c.cont,c.tier); const i=list.indexOf(c);
+  if(c.tier==="H"){ if(!kDone(c.cont)) return false; if(hasExam(c.cont)&&!examPassed(c.cont)) return false; }
+  return i===0 || chunkDone(list[i-1].id);
+}
+function lockReason(id){
+  const c=CH[id]; if(!chunkDone("s0")) return "קודם מסיימים את שלב 0 – יבשות ואוקיינוסים.";
+  if(c.tier==="B") return "הבונוס נפתח אחרי שמסיימים את החבילה \"מערב אירופה\" – שם לומדים את בריטניה עצמה.";
+  const list=chunksOf(c.cont,c.tier); const i=list.indexOf(c);
+  if(c.tier==="H"){
+    if(!kDone(c.cont)) return "המדינות הקשות של "+CONT[c.cont]+" נפתחות אחרי שמסיימים את כל המדינות המוכרות שלה.";
+    if(hasExam(c.cont)&&!examPassed(c.cont)) return "נפתח אחרי שעוברים את מבחן היבשת של "+CONT[c.cont]+".";
+  }
+  return "נפתח אחרי שמסיימים את החבילה \""+list[i-1].title+"\".";
+}
+const examAvail=cont=>chunkDone("s0")&&kDone(cont);
+const allDone=()=>CHUNKS.every(c=>c.tier==="B"||chunkDone(c.id));
+const quickAvail=()=>CHUNKS.some(c=>c.id!=="s0"&&chunkDone(c.id));
+
+const MODES=[null,
+  {n:"חקירה",d:"מסתכלים ולומדים, בלי ציון"},
+  {n:"זיהוי",d:"מדינה מסומנת – בוחרים שם מתוך 4"},
+  {n:"איתור",d:"מקבלים שם – מוצאים במפה"},
+  {n:"שליפה",d:"מדינה מסומנת – מקלידים את השם"}];
+const MODES0=[null,"מסתכלים ולומדים, בלי ציון","יבשת או אוקיינוס מסומנים – בוחרים שם מתוך 4","מקבלים שם של יבשת או אוקיינוס – מוצאים במפה","יבשת או אוקיינוס מסומנים – מקלידים את השם"];
+const mdesc=(m,id)=>id==="s0"?MODES0[m]:MODES[m].d;
+
+function nextStep(){
+  const due=dueList().length;
+  if(chunkDone("s0") && due>=8) return {kind:"review",title:"חזרה יומית",why:due+" פריטים שכבר למדתם מחכים לחזרה. עושים אותה קודם – כך הם נשארים בזיכרון לטווח ארוך, ולא נשכחים בזמן שלומדים חדשים."};
+  if(!chunkDone("s0")) return {kind:"chunk",id:"s0",mode:chunkLevel("s0")+1,title:"שלב 0: יבשות ואוקיינוסים",why:"מתחילים בעוגן: 7 יבשות ו-5 אוקיינוסים. כל השאר נתלה על זה. עכשיו: "+MODES[chunkLevel("s0")+1].n+" – "+mdesc(chunkLevel("s0")+1,"s0")+"."};
+  const inprog=CHUNKS.find(c=>c.id!=="s0"&&c.tier!=="B"&&chunkLevel(c.id)>0&&!chunkDone(c.id)&&chunkAvail(c.id));
+  if(inprog) return chunkStep(inprog);
+  for(const cont of CONT_ORDER){
+    const c=chunksOf(cont,"K").find(x=>!chunkDone(x.id));
+    if(c) return chunkStep(c);
+    if(hasExam(cont)&&!examPassed(cont)) return {kind:"exam",cont,title:"מבחן "+CONT[cont],why:"סיימתם את כל המדינות המוכרות של "+CONT[cont]+". עכשיו מבחן מסכם בלי רמזים – 90% כדי לעבור. אם יש טעויות, זה בדיוק המקום לגלות אותן."};
+  }
+  for(const cont of CONT_ORDER){
+    const c=chunksOf(cont,"H").find(x=>!chunkDone(x.id));
+    if(c) return chunkStep(c,true);
+  }
+  if(!(P.exams.world&&P.exams.world.pass)) return {kind:"world",title:"המפה העיוורת",why:"למדתם את כל 197 המדינות. המבחן הסופי: מפת עולם מלאה, בלי מסגור ובלי רמזים."};
+  if(due>0) return {kind:"review",title:"חזרה יומית",why:due+" פריטים מחכים לחזרה."};
+  return {kind:"quick",title:"מבחן עולמי מהיר",why:"הכול הושלם ואין חזרות פתוחות. 30 מדינות אקראיות כדי לשמור על הכושר."};
+}
+function chunkStep(c,hard){
+  const m=chunkLevel(c.id)+1;
+  const ph=hard?"שלב 2 · המדינות הקטנות והנידחות":"שלב 1 · המדינות המוכרות";
+  return {kind:"chunk",id:c.id,mode:m,title:c.title,why:ph+" ("+CONT[c.cont]+", "+c.items.length+" מדינות). עכשיו שלב "+m+" מתוך 4: "+MODES[m].n+" – "+MODES[m].d+"."};
+}
+
+/* =============================== MAP =============================== */
+const svg=d3.select("#map");
+let W=0,H=0,proj,path,zoom,K=1,curT=d3.zoomIdentity;
+const FEAT={};       // key -> {key,type,cont,feature,el,mk,frame:[[x0,y0],[x1,y1]],c:[x,y],size}
+const marks={};      // key -> class
+let G,gLand,gMk,gFx,gLbl,gOL,gOH,gSub;
+function showSubs(on){ if(!gSub) return; gSub.style("display",on?"":"none"); const u=FEAT["United Kingdom"]; if(u&&u.el) u.el.style.visibility=on?"hidden":""; }
+function oceanMark(o,c){ const e=OCEANS[o]&&OCEANS[o].el; if(e) e.setAttribute("class","ohl"+(c?" "+c:"")); }
+function clearOceans(){ for(const o in OCEANS) oceanMark(o,null); }
+function showOceanLines(on){ if(gOL) gOL.style("display",on?"":"none"); }
+const features=topojson.feature(D.topo,D.topo.objects.w).features;
+features.forEach(f=>{
+  const k=f.properties.k, isC=f.properties.t==="c";
+  FEAT[k]={key:k,type:isC?"country":(k==="Antarctica"?"anta":"terr"),cont:isC?ITEMS[k].cont:D.terr[k][2],feature:f};
+});
+FEAT["Tuvalu"]={key:"Tuvalu",type:"country",cont:"oc",feature:null};
+topojson.feature(D.uk,D.uk.objects.u).features.forEach(f=>{ const k=f.properties.k; FEAT[k]={key:k,type:"sub",cont:"eu",feature:f}; });
+
+// Ocean rules. Every rule here matches a dashed line drawn by oceanLines().
+function oceanAt(lon,lat){
+  lon=((lon+540)%360)-180;
+  if(lat>66) return "arc";
+  if(lat<-60) return "sou";
+  if(lon>=46&&lon<=55.5&&lat>=36&&lat<=47.5) return null; // Caspian – a closed sea
+  if(lon>=20&&lon<=147&&lat<=30.6){
+    if(lat>6&&lon>99) return "pac";
+    if(lat>0&&lat<=6&&lon>103.5) return "pac";
+    if(lat<=0&&lat>-9&&lon>105) return "pac";
+    if(lon>142&&lat>-39) return "pac";
+    return "ind";
+  }
+  if(lon>=100) return "pac";
+  if(lon>20) return "atl";
+  if(lat>=48) return lon>-110?"atl":"pac";
+  if(lat>=31) return lon>-82?"atl":"pac";
+  if(lat>=18) return lon>-98?"atl":"pac";
+  if(lat>=14) return lon>-89?"atl":"pac";
+  if(lat>=9.2) return lon>-84?"atl":"pac";
+  if(lat>=7) return lon>-77?"atl":"pac";
+  if(lat<-55.9) return lon>-67.3?"atl":"pac";
+  return lon>-69?"atl":"pac";
+}
+function oceanPolys(){
+  const dens=pts=>{const out=[];for(let i=0;i<pts.length-1;i++){const [a,b]=pts[i],[c,d]=pts[i+1];out.push([a,b]);
+      if(b===d&&a!==c&&Math.abs(c-a)<=180){let span=c-a; const n=Math.ceil(Math.abs(span));for(let j=1;j<n;j++)out.push([a+span*j/n,b]);}}
+    out.push(pts[pts.length-1]);return out;};
+  const ring=pts=>{let r=dens(pts); if(r[0][0]!==r[r.length-1][0]||r[0][1]!==r[r.length-1][1]) r.push(r[0]);
+    let g={type:"Polygon",coordinates:[r]}; if(d3.geoArea(g)>2*Math.PI) g={type:"Polygon",coordinates:[r.slice().reverse()]}; return g;};
+  const amer=[[-67.3,-60],[-67.3,-55.9],[-69,-55.9],[-69,7],[-77,7],[-77,9.2],[-84,9.2],[-84,14],[-89,14],[-89,18],[-98,18],[-98,31],[-82,31],[-82,48],[-110,48],[-110,66]];
+  const asia=[[100,30.6],[99,30.6],[99,6],[103.5,6],[103.5,0],[105,0],[105,-9],[142,-9],[142,-39],[147,-39],[147,-60]];
+  return {
+    arc: ring([[-180,66],[-90,66],[0,66],[90,66],[179.99,66],[179.99,89.9],[90,89.9],[0,89.9],[-90,89.9],[-180,89.9]]),
+    sou: ring([[-180,-60],[-180,-89.9],[-90,-89.9],[0,-89.9],[90,-89.9],[179.99,-89.9],[179.99,-60],[90,-60],[0,-60],[-90,-60]]),
+    ind: ring([[20,-60],[20,30.6],[99,30.6],...asia.slice(2),[20,-60]]),
+    atl: (()=>{ const g=ring([[20,-60],[20,30.6],[100,30.6],[100,66],[0,66],[-110,66],...amer.slice().reverse(),[20,-60]]);
+      const A=d3.geoArea(g); let h=dens([[46,36],[46,47.5],[55.5,47.5],[55.5,36],[46,36]]); // Caspian hole
+      let g2={type:"Polygon",coordinates:[g.coordinates[0],h]}; if(d3.geoArea(g2)>A) g2={type:"Polygon",coordinates:[g.coordinates[0],h.slice().reverse()]}; return g2; })(),
+    pac: ring([...amer,[-180,66],[179.99,66],[100,66],...asia,[179.99,-60],[-179.99,-60],[-67.3,-60]])
+  };
+}
+function oceanLines(){
+  const par=(lat,a,b)=>{const p=[];for(let x=a;x<=b+1e-9;x+=1)p.push([x,lat]);return p;};
+  const mer=(lon,a,b)=>{const p=[];const st=a<b?1:-1;for(let y=a;st>0?y<=b:y>=b;y+=st)p.push([lon,y]);p.push([lon,b]);return p;};
+  const ip=[...mer(147,-60,-39),...par(-39,142,147).reverse(),...mer(142,-39,-9),...par(-9,105,142).reverse(),...mer(105,-9,0),[103.5,0],...mer(103.5,0,6),...par(6,99,103.5).reverse(),[99,9]];
+  return {type:"MultiLineString",coordinates:[
+    par(66,-180,180), par(-60,-180,180),
+    mer(20,-35,-60),
+    ip,
+    mer(-67.3,-55.9,-60)
+  ]};
+}
+function polyMain(geom){
+  if(!geom) return null;
+  if(geom.type==="Polygon") return geom;
+  let best=null,ba=-1;
+  for(const c of geom.coordinates){ const g={type:"Polygon",coordinates:c}; const a=path.area(g); if(a>ba){ba=a;best=g;} }
+  return best;
+}
+function lonlatBox(corners){
+  const [[a,b],[c,d]]=corners; const pts=[];
+  const n=8;
+  for(let i=0;i<=n;i++){ const t=i/n;
+    let lo=a+(c-a+(c<a?360:0))*t; if(lo>180) lo-=360;
+    pts.push([lo,b],[lo,d]);
+    pts.push([a,b+(d-b)*t],[c,b+(d-b)*t]);
+  }
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const p of pts){ const q=proj(p); if(!q) continue; x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1]); }
+  return [[x0,y0],[x1,y1]];
+}
+
+function render(){
+  const box=$("mapbox").getBoundingClientRect();
+  W=Math.max(200,box.width); H=Math.max(120,box.height);
+  svg.selectAll("*").remove();
+  proj=d3.geoNaturalEarth1().rotate([-11,0]);
+  proj.fitWidth(W,{type:"Sphere"});
+  path=d3.geoPath(proj);
+  const sb=path.bounds({type:"Sphere"});
+  const t=proj.translate(); proj.translate([t[0],t[1]+(H-(sb[1][1]+sb[0][1]))/2]);
+  path=d3.geoPath(proj);
+  const S=path.bounds({type:"Sphere"});
+  G=svg.append("g");
+  G.append("path").attr("class","sphere").attr("d",path({type:"Sphere"})).on("click",onWater);
+  gOH=G.append("g"); const OP=oceanPolys(); for(const o in OP){ OCEANS[o].el=gOH.append("path").attr("class","ohl").attr("d",path(OP[o])).node(); }
+  gOL=G.append("path").attr("class","oline").attr("d",path(oceanLines())).style("display","none");
+  gLand=G.append("g"); gLbl=G.append("g"); gMk=G.append("g"); gFx=G.append("g");
+  gSub=G.append("g").style("display","none");
+  for(const k in FEAT){
+    const F=FEAT[k];
+    if(F.feature){
+      F.el=(F.type==="sub"?gSub:gLand).append("path").attr("class","land"+((F.type==="terr"||F.type==="anta")?" terr":"")).attr("d",path(F.feature)).on("click",ev=>onFeat(k,ev)).node();
+      const mp=polyMain(F.feature.geometry);
+      const b=path.bounds(mp); F.frame=b; F.c=path.centroid(mp);
+      F.size=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1]);
+    } else { F.size=0; }
+    if(POINT_OVR[k]){ F.c=proj(POINT_OVR[k]); }
+    if(FOVR[k]) F.frame=lonlatBox(FOVR[k]);
+    if(!F.frame){ F.frame=[[F.c[0]-2,F.c[1]-2],[F.c[0]+2,F.c[1]+2]]; }
+    if(F.size<20 && F.type!=="anta" && F.type!=="sub"){
+      const g=gMk.append("g").attr("class","mk"+(F.type!=="country"?" t":"")).attr("transform","translate("+F.c[0]+","+F.c[1]+")").on("click",ev=>{ev.stopPropagation();onFeat(k,ev);});
+      g.append("circle").attr("class","h");
+      g.append("circle").attr("class","v");
+      F.mk=g.node();
+    }
+  }
+  for(const o in OCEANS){ const p=proj(OCEANS[o].c); OCEANS[o].p=p; }
+  zoom=d3.zoom().scaleExtent([1,90]).translateExtent([[S[0][0]-W*.3,S[0][1]-H*.5],[S[1][0]+W*.3,S[1][1]+H*.5]])
+    .clickDistance(10).tapDistance(12).on("zoom",ev=>{curT=ev.transform;K=curT.k;G.attr("transform",curT);onZoom();});
+  svg.call(zoom).on("dblclick.zoom",null);
+  svg.call(zoom.transform,curT);
+  for(const k in marks) applyMark(k);
+  drawFx();
+}
+function onZoom(){
+  for(const k in FEAT){ const F=FEAT[k]; if(!F.mk) continue;
+    const m=marks[k]; const tgt=m==="hl"||m==="ok"||m==="bad"||m==="done"||m==="miss";
+    const show = !(S&&S.chunk==="s0") && m!=="dim" && ((F.size*K<8 && K>=2.5) || (tgt && F.size*K<14));
+    F.mk.style.display=show?"":"none";
+    const v=F.mk.childNodes[1], h=F.mk.childNodes[0];
+    v.setAttribute("r",(marks[k]==="hl"?6:4.5)/K); h.setAttribute("r",13/K);
+  }
+  gFx.selectAll("circle").attr("r",function(){return (+this.dataset.r)/K;});
+  gLbl.selectAll("text").attr("font-size",12/K);
+}
+function applyMark(k){
+  const F=FEAT[k]; if(!F) return; const c=marks[k]||"";
+  if(F.el) F.el.setAttribute("class","land"+((F.type==="terr"||F.type==="anta")?" terr":"")+(c?" "+c:""));
+  if(F.mk) F.mk.setAttribute("class","mk"+(F.type!=="country"?" t":"")+(c?" "+c:""));
+}
+function setMark(k,c){ if(c) marks[k]=c; else delete marks[k]; applyMark(k); }
+function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); clearOceans(); onZoom(); }
+let rings=[];
+function drawFx(){
+  if(!gFx) return; gFx.selectAll("*").remove();
+  for(const r of rings){ gFx.append("circle").attr("class","ring").attr("cx",r[0]).attr("cy",r[1]).attr("data-r",r[2]||16).attr("r",(r[2]||16)/K); }
+}
+function ringAt(p,r){ rings=[[p[0],p[1],r]]; drawFx(); }
+function oceanLabels(on){
+  if(!gLbl) return; gLbl.selectAll("*").remove();
+  if(!on) return;
+  for(const o in OCEANS){ const p=OCEANS[o].p; gLbl.append("text").attr("class","olabel").attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).text(OCEANS[o].short); }
+}
+function contColors(on){
+  for(const k in FEAT){ const F=FEAT[k]; if(F.el) F.el.style.fill=on?CONT_COLOR[F.cont]||"":""; }
+}
+function unionBox(boxes){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const b of boxes){x0=Math.min(x0,b[0][0]);y0=Math.min(y0,b[0][1]);x1=Math.max(x1,b[1][0]);y1=Math.max(y1,b[1][1]);}
+  return [[x0,y0],[x1,y1]];
+}
+function frameT(b,maxK){
+  let [[x0,y0],[x1,y1]]=b; const minS=6; if(x1-x0<minS){const m=(x0+x1)/2;x0=m-minS/2;x1=m+minS/2;} if(y1-y0<minS){const m=(y0+y1)/2;y0=m-minS/2;y1=m+minS/2;}
+  const k=Math.max(1,Math.min(maxK||40,0.86/Math.max((x1-x0)/W,(y1-y0)/H)));
+  return d3.zoomIdentity.translate(W/2-k*(x0+x1)/2,H/2-k*(y0+y1)/2).scale(k);
+}
+let curFrame=null;
+function frameTo(b,instant){ curFrame=b; const t=b?frameT(b):d3.zoomIdentity; if(instant) svg.call(zoom.transform,t); else svg.transition().duration(650).call(zoom.transform,t); }
+function worldBox(){ return path.bounds({type:"Sphere"}); }
+function boxForItems(ids){
+  if(ids.some(id=>!isGeo(ITEMS[id]))) return worldBox();
+  return unionBox(ids.map(id=>FEAT[id].frame));
+}
+function contBox(cont){ return cont&&CFRAME[cont]?lonlatBox(CFRAME[cont]):worldBox(); }
+function inView(p){ const x=curT.applyX(p[0]), y=curT.applyY(p[1]); return x>20&&x<W-20&&y>20&&y<H-20; }
+function ensureVisible(key){
+  const F=FEAT[key]; if(!F||inView(F.c)) return;
+  const b=F.frame; const cx=(b[0][0]+b[1][0])/2, cy=(b[0][1]+b[1][1])/2; const s=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1],W/6);
+  svg.transition().duration(600).call(zoom.transform,frameT([[cx-s,cy-s],[cx+s,cy+s]],12));
+}
+$("zin").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1.8);
+$("zout").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1/1.8);
+$("zfit").onclick=()=>frameTo(curFrame);
+
+let tipTimer=null;
+function tip(html,ms){ const t=$("tip"); t.innerHTML=html; t.style.opacity=1; clearTimeout(tipTimer); if(ms!==0) tipTimer=setTimeout(()=>t.style.opacity=0,ms||1800); }
+function hideTip(){ $("tip").style.opacity=0; }
+function featName(k){
+  const F=FEAT[k];
+  if(F.type==="country"||F.type==="sub") return ITEMS[k].he;
+  const t=D.terr[k]; return t[0]+" <small>("+t[1]+")</small>";
+}
+
+/* =============================== SESSIONS =============================== */
+let S=null;
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;};
+
+function openPlay(){
+  $("home").classList.add("hidden"); $("play").classList.remove("hidden");
+  requestAnimationFrame(()=>{ const box=$("mapbox").getBoundingClientRect(); if(Math.abs(box.width-W)>2||Math.abs(box.height-H)>2||!G) render(); });
+}
+function closePlay(){
+  S=null; showOceanLines(false); showSubs(false); clearMarks(); contColors(false); hideTip();
+  $("play").classList.add("hidden"); $("home").classList.remove("hidden"); renderHome();
+}
+$("quit").onclick=()=>{
+  if(S&&S.started&&S.mode!==1&&S.answered>0&&!S.finished){
+    sheet(`<h2>לצאת באמצע?</h2><p>ההתקדמות בסבב הזה לא תישמר. (מה שכבר עבר לחזרות – נשמר.)</p><button class="btn" id="m1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="m2">לצאת</button>`);
+    $("m1").onclick=closeSheet; $("m2").onclick=()=>{closeSheet();closePlay();};
+  } else closePlay();
+};
+$("phelp").onclick=()=>{ if(S) showIntro(S.introKey,true); };
+
+const INTRO={
+  m1:["שלב 1 מתוך 4 · חקירה","אין כאן ציון. געו במדינות על המפה או בשמות שברשימה למטה, ותסתכלו: <b>איפה כל אחת, מה הצורה שלה, ומי השכנות שלה</b>. כשראיתם את כולן – ממשיכים לתרגול.<br><br>טיפ: שתי אצבעות להגדלה, גרירה להזזה, ⤢ חוזר למסגור."],
+  m2:["שלב 2 מתוך 4 · זיהוי","מדינה אחת מסומנת <b style='color:#ff7a2f'>בכתום</b>, ובוחרים את השם שלה מבין 4 אפשרויות.<br><br>זה השלב הקל – הוא בונה היכרות ראשונית.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
+  m3:["שלב 3 מתוך 4 · איתור","מקבלים שם, ומוצאים את המדינה על המפה. כאן כבר אין אפשרויות לבחור מהן – רק אתם והמפה.<br><br>מדינות קטנות מסומנות בעיגול לבן כדי שיהיה אפשר ללחוץ עליהן. נגיעה בים לא נחשבת כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
+  m4:["שלב 4 מתוך 4 · שליפה","המדינה מסומנת, ואתם <b>מקלידים את שמה מהזיכרון</b>. זה בדיוק מה שמפה עיוורת דורשת.<br><br>שגיאות כתיב קטנות מתקבלות (סודן/סודאן, וגם בלי ה' הידיעה). 'רמז' מגלה את האות הראשונה, אבל אז זה נחשב כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש.<br><b>כשתעברו:</b> החבילה הושלמה והמדינות נכנסות לחזרה היומית."],
+  s0m1:["שלב 1 מתוך 4 · חקירה","אין כאן ציון. כל יבשת צבועה בצבע משלה. <b>נגיעה ביבשה</b> מראה לאיזו יבשת היא שייכת, ו<b>נגיעה במים</b> מראה באיזה אוקיינוס אתם. אפשר לגעת גם בשמות שברשימה למטה.<br><br><b>הקווים המקווקווים</b> הם גבולות האוקיינוסים. במים פתוחים אין גבול טבעי, ולכן הגבולות מוסכמים, וכאן הם מוצגים בקירוב:<br>• <b>הדרומי</b> – כל מה שמדרום לקו הרוחב 60°.<br>• <b>הקרח הצפוני</b> – מצפון לחוג הקוטב (66°).<br>• <b>האטלנטי/ההודי</b> – קו האורך שיורד מהכף הדרומי של אפריקה.<br>• <b>ההודי/השקט</b> – קו האורך שיורד מטסמניה, ומצפון לאוסטרליה – דרך אינדונזיה.<br>• <b>האטלנטי/השקט</b> – בדרום, הקו שיורד מכף הורן.<br><br>כשראיתם את כולם – ממשיכים לתרגול."],
+  s0m2:["שלב 2 מתוך 4 · זיהוי","יבשת או אוקיינוס ייצבעו <b style='color:#ff7a2f'>בכתום</b>. בוחרים את השם מבין 4 אפשרויות.<br><br>הקווים המקווקווים מראים איפה עובר הגבול בין האוקיינוסים.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
+  s0m3:["שלב 3 מתוך 4 · איתור","מקבלים שם, ונוגעים במקום הנכון במפה:<br>• <b>יבשת</b> – נגיעה בכל מקום ביבשה.<br>• <b>אוקיינוס</b> – נגיעה במים, בתוך הקווים המקווקווים של אותו אוקיינוס.<br><br>נגיעה ביבשה כשמחפשים אוקיינוס לא נחשבת כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
+  s0m4:["שלב 4 מתוך 4 · שליפה","יבשת או אוקיינוס מסומנים, ואתם <b>מקלידים את השם מהזיכרון</b>.<br><br>מספיק לכתוב 'השקט' או 'אטלנטי' – לא צריך את המילה 'אוקיינוס'. גם שגיאות כתיב קטנות מתקבלות. 'רמז' מגלה את האות הראשונה, אבל אז זה נחשב כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש.<br><b>כשתעברו:</b> שלב 0 הושלם, ונפתחות המדינות."],
+  ukB:["בונוס · ארבע הארצות של בריטניה","<b>הממלכה המאוחדת</b> היא מדינה ריבונית אחת (מושב אחד באו\"ם), שמורכבת מארבע 'ארצות': <b>אנגליה, סקוטלנד, ויילס וצפון אירלנד</b>.<br><br><b>למה זה חשוב?</b><br>• <b>כדורגל ורוגבי:</b> לכל אחת נבחרת משלה. ההתאחדויות שלהן קדמו לפיפ\"א, ולכן הן שמרו על מעמד נפרד – ולכן במונדיאל וביורו רואים את אנגליה, סקוטלנד וויילס כנבחרות נפרדות.<br>• <b>פוליטיקה:</b> לסקוטלנד, לוויילס ולצפון אירלנד יש פרלמנט או אספה משלהן. בסקוטלנד נערך משאל עם על עצמאות ב-2014, והגבול בצפון אירלנד היה אחת הסוגיות הקשות בברקזיט.<br>• <b>מלכודת נפוצה:</b> 'בריטניה הגדולה' היא <i>האי</i> – אנגליה, סקוטלנד וויילס. הממלכה המאוחדת כוללת גם את צפון אירלנד.<br><br>הבונוס לא נספר בהתקדמות ולא במבחנים. עובר את אותם 4 שלבים כמו כל חבילה."],
+  exam:["מבחן יבשת","כל המדינות המוכרות של היבשת, בערבוב: חלק איתור וחלק שליפה. <b>בלי רמזים ובלי הזדמנות שנייה.</b><br><br>90% כדי לעבור. מעבר פותח את המדינות הקטנות והנידחות של היבשת. נכשלתם? אין בעיה – הטעויות יוצגו בסוף ונכנסות לחזרה."],
+  review:["חזרה יומית","מה שכבר למדתם חוזר במרווחים הולכים וגדלים: יום → 3 ימים → שבוע → שבועיים → חודש.<br><br>תשובה נכונה דוחה את הפריט לעוד יותר זמן. טעות – והוא חוזר מחר. זו השיטה שמונעת לשכוח את אפריקה בזמן שלומדים את אסיה. כמה דקות ביום מספיקות."],
+  world:["המפה העיוורת","כל 197 המדינות על מפת עולם מלאה. <b>בלי מסגור, בלי רמזים.</b> מותר להגדיל ולהזיז.<br><br>כל מדינה שמצאתם נצבעת בירוק, ומה שפספסתם באדום – בסוף תראו את כל המפה. 90% כדי 'לסיים את המשחק'. אפשר לצאת באמצע ולהתחיל מחדש מתי שרוצים."],
+  quick:["מבחן עולמי מהיר","30 פריטים אקראיים מכל מה שלמדתם עד עכשיו, על מפת העולם המלאה. איתור ושליפה בערבוב, בלי רמזים. טוב לבדיקה עצמית."]
+};
+function showIntro(key,force){
+  if(!force&&P.intro[key]) return false;
+  const [t,b]=INTRO[key];
+  sheet(`<h2>${t}</h2><p>${b}</p><button class="btn" id="m1">הבנתי, בואו נתחיל</button>`);
+  $("m1").onclick=()=>{ P.intro[key]=1; if(key==="ukB") P.intro.m1=1; save(); closeSheet(); };
+  return true;
+}
+
+function startChunk(id,mode){
+  const c=CH[id];
+  S={type:"chunk",chunk:id,mode,items:c.items.slice(),title:c.title,sub:MODES[mode].n+" · שלב "+mode+" מתוך 4",oneShot:false,introKey:(id==="ukB"&&!P.intro.ukB)?"ukB":(id==="s0"?"s0m":"m")+mode,
+     frame:id==="s0"?null:()=>boxForItems(c.items)};
+  begin();
+}
+function startExam(cont){
+  const items=CHUNKS.filter(c=>c.cont===cont&&c.tier==="K").flatMap(c=>c.items);
+  S={type:"exam",cont,items,title:"מבחן "+CONT[cont],sub:items.length+" מדינות · בלי רמזים",oneShot:true,modes:[3,4],introKey:"exam",frame:()=>contBox(cont)};
+  begin();
+}
+function startReview(){
+  const items=dueList().slice(0,25);
+  if(!items.length){ toastHome("אין כרגע פריטים לחזרה 🎉"); return; }
+  S={type:"review",items,title:"חזרה יומית",sub:items.length+" פריטים",oneShot:true,modes:[3,4],introKey:"review",frame:null,perItemFrame:true};
+  begin();
+}
+function startWorld(){
+  S={type:"world",items:COUNTRIES.slice(),title:"המפה העיוורת",sub:"197 מדינות",oneShot:true,modes:[3],introKey:"world",frame:()=>lonlatBox([[-25,-36],[65,62]]),persistMarks:true};
+  begin();
+}
+function startQuick(){
+  const pool=CHUNKS.filter(c=>c.tier!=="B"&&chunkDone(c.id)).flatMap(c=>c.items);
+  const items=shuffle(pool).slice(0,30);
+  S={type:"quick",items,title:"מבחן עולמי מהיר",sub:items.length+" פריטים",oneShot:true,modes:[3,4],introKey:"quick",frame:()=>lonlatBox([[-25,-36],[65,62]])};
+  begin();
+}
+const worldBoxLazy="WORLD";
+
+function begin(){
+  openPlay();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    clearMarks(); contColors(false);
+    if(typeof S.frame==="function") S.frame=S.frame();
+    if(S.frame===worldBoxLazy||S.frame===null) S.frame=worldBox();
+    S.queue=shuffle(S.items); S.first={}; S.answered=0; S.misses=0; S.redo=[]; S.phase="main"; S.failNow=false; S.total=S.items.length; S.started=true; S.finished=false;
+    $("ptitle").textContent=S.title; $("psub").textContent=S.sub;
+    if(S.type==="chunk"){
+      const inF=new Set(S.items);
+      if(S.chunk!=="s0") for(const k in FEAT){ if(!inF.has(k)) setMark(k,"dim"); }
+    }
+    frameTo(S.frame,true);
+    showOceanLines(S.chunk==="s0"); showSubs(S.chunk==="ukB");
+    if(S.mode===1) exploreSetup(); else askNext();
+    showIntro(S.introKey);
+  }));
+}
+function progress(){ $("pbar").style.width=(S.mode===1? (Object.keys(S.seen||{}).length/S.total*100) : (Object.keys(S.first).length/S.total*100))+"%"; }
+
+function resetPanel(keepInput){
+  ["chips","opts","links","fb"].forEach(id=>$(id).classList.add("hidden"));
+  if(!keepInput){ $("irow").classList.add("hidden"); if(document.activeElement===$("ans")) $("ans").blur(); }
+  $("act").innerHTML=""; $("qsub").textContent=""; $("opts").innerHTML="";
+}
+
+/* ---------- explore ---------- */
+function exploreSetup(){
+  resetPanel(); S.seen={};
+  const s0=S.chunk==="s0";
+  if(s0){ contColors(true); oceanLabels(true); }
+  $("q").textContent=s0?"געו ביבשות ובאוקיינוסים":S.chunk==="ukB"?"געו בכל אחת מארבע הארצות":"געו בכל מדינה ותכירו אותה";
+  $("qsub").textContent=s0?"נגיעה ביבשה – לאיזו יבשת היא שייכת. נגיעה בים – איזה אוקיינוס. הקווים המקווקווים הם גבולות האוקיינוסים.":"אפשר לגעת במפה או בשמות. שימו לב לשכנות ולצורה.";
+  const ch=$("chips"); ch.classList.remove("hidden"); ch.innerHTML="";
+  for(const id of S.items){ const b=document.createElement("button"); b.textContent=ITEMS[id].he; b.dataset.id=id; b.onclick=()=>exploreShow(id,true); ch.appendChild(b); }
+  $("act").innerHTML=`<button class="btn" id="exdone" disabled>ראיתי את כולן – לתרגול ←</button>`;
+  $("exdone").onclick=()=>finish();
+  progress();
+}
+function exploreSeen(id){
+  if(!S.seen[id]){ S.seen[id]=1; const b=$("chips").querySelector(`[data-id="${CSS.escape(id)}"]`); if(b) b.classList.add("seen"); progress(); }
+  if(Object.keys(S.seen).length>=S.total) $("exdone").disabled=false;
+}
+let exHL=[];
+function exploreShow(id,fromChip){
+  const it=ITEMS[id];
+  exHL.forEach(k=>setMark(k,S.chunk==="s0"?null:(S.items.includes(k)?"seen":"dim"))); exHL=[]; rings=[]; drawFx();
+  if(isGeo(it)){
+    setMark(id,"hl"); exHL=[id]; tip(it.he,2200);
+    if(fromChip) ensureVisible(id);
+    setTimeout(()=>{ if(marks[id]==="hl"&&S&&S.mode===1) setMark(id,"seen"); },1400);
+  } else if(it.kind==="cont"){
+    for(const k in FEAT) if(FEAT[k].cont===it.cont){ setMark(k,"hl"); exHL.push(k); }
+    tip(it.he,2000); setTimeout(()=>{exHL.forEach(k=>setMark(k,null));exHL=[];},1300);
+  } else { const o=id.slice(2); clearOceans(); oceanMark(o,"hl"); tip(it.he,2000); clearTimeout(S.oT); S.oT=setTimeout(()=>oceanMark(o,null),1600); }
+  exploreSeen(id);
+}
+
+/* ---------- question flow ---------- */
+const retryMode=()=>S&&S.type==="chunk"&&!S.oneShot&&S.mode>1;
+function baseMark(k){ return (S&&S.type==="chunk"&&S.chunk!=="s0"&&!S.items.includes(k))?"dim":null; }
+function curMode(){ return S.modes? S.modes[Math.random()*S.modes.length|0] : S.mode; }
+function askNext(){
+  if(!S.queue.length && S.type==="chunk" && S.phase==="main" && S.redo.length){
+    S.phase="redo"; S.queue=shuffle(S.redo);
+    tip("סבב תיקון: עוד פעם על "+(S.redo.length===1?"הטעות":"2 הטעויות"),2600);
+  }
+  if(!S.queue.length) return finish();
+  S.cur=S.queue.shift(); S.qmode=curMode(); S.locked=false; S.hinted=false; S.tries=0;
+  resetPanel(S.qmode===4); if(S.phase!=="redo") hideTip();
+  if(S.phase==="redo") $("qsub").textContent="סבב תיקון – מה שטעיתם בו";
+  // clear transient marks
+  for(const k in marks){ const c=marks[k]; if(c==="hl"||c==="ok"||c==="bad") setMark(k, S.type==="chunk"&&S.chunk!=="s0"&&!S.items.includes(k)?"dim":null); }
+  rings=[]; drawFx(); clearOceans();
+  if(S.perItemFrame){ const it=ITEMS[S.cur]; frameTo(it.kind==="sub"?boxForItems(CH.ukB.items):isGeo(it)?contBox(it.cont):worldBox()); }
+  progress();
+  const it=ITEMS[S.cur];
+  showOceanLines(S.chunk==="s0"||it.kind==="ocean");
+  showSubs(S.chunk==="ukB"||it.kind==="sub");
+  if(S.qmode===2||S.qmode===4) highlightTarget(S.cur);
+  if(S.qmode===2) askIdentify(it);
+  else if(S.qmode===3) askLocate(it);
+  else askRecall(it);
+}
+function highlightTarget(id){
+  const it=ITEMS[id];
+  if(isGeo(it)){ setMark(id,"hl"); const F=FEAT[id]; const kk=S.perItemFrame?frameT(contBox(it.cont)).k:K; if(F.size*kk<14) ringAt(F.c,16); else rings=[]; drawFx(); onZoom(); if(S.type!=="chunk"&&!S.perItemFrame) ensureVisible(id); }
+  else if(it.kind==="cont"){ for(const k in FEAT) if(FEAT[k].cont===it.cont) setMark(k,"hl"); }
+  else { oceanMark(id.slice(2),"hl"); }
+}
+const bH=x=>"ב"+(x.startsWith("ה")?x.slice(1):x);
+function kindWord(it){ return it.kind==="cont"?"איזו יבשת":it.kind==="ocean"?"איזה אוקיינוס":"איזו מדינה"; }
+function markedQ(it){ return it.kind==="sub"?"איזה חלק של בריטניה מסומן?":kindWord(it)+(it.kind==="ocean"?" מסומן?":" מסומנת?"); }
+function askIdentify(it){
+  $("q").textContent=markedQ(it);
+  let pool=S.items.filter(x=>x!==it.id&&ITEMS[x].kind===it.kind);
+  if(pool.length<3) pool=pool.concat(Object.values(ITEMS).filter(x=>x.kind===it.kind&&x.id!==it.id&&x.cont===it.cont&&!pool.includes(x.id)).map(x=>x.id));
+  if(pool.length<3) pool=pool.concat(Object.values(ITEMS).filter(x=>x.kind===it.kind&&x.id!==it.id&&!pool.includes(x.id)).map(x=>x.id));
+  const opts=shuffle([it.id,...shuffle(pool).slice(0,3)]);
+  const box=$("opts"); box.classList.remove("hidden");
+  for(const o of opts){ const b=document.createElement("button"); b.textContent=ITEMS[o].he; b.onclick=()=>{
+    if(S.locked||b.disabled) return; S.locked=true;
+    const ok=o===it.id; b.classList.add(ok?"ok":"bad");
+    const right=[...box.children].find(x=>x.textContent===it.he);
+    if(!ok&&!retryMode()) right.classList.add("ok");
+    if(!ok) b.disabled=true;
+    answer(ok, ok?null:"התשובה: "+it.he+".", {revText:"התשובה מסומנת במסגרת ירוקה.", reveal:()=>right.classList.add("rev")});
+  }; box.appendChild(b); }
+}
+function askLocate(it){
+  $("q").textContent=isGeo(it)?"איפה "+it.he+"?":"געו "+bH(it.he);
+  $("qsub").textContent=it.kind==="ocean"?"נגיעה במים, בתוך הקווים של האוקיינוס":it.kind==="cont"?"נגיעה בכל מקום ביבשת":(S.type==="world"||S.type==="quick"?"אפשר להגדיל ולהזיז את המפה":"");
+  if(S.type==="world"||S.type==="quick"||S.type==="review"||S.type==="exam") $("act").innerHTML=`<div class="links"><button id="skip">לא יודע/ת – דלג</button></div>`, $("skip").onclick=()=>{ if(S.locked)return; S.locked=true; revealLocate(it,null); };
+}
+function askRecall(it){
+  $("q").textContent=markedQ(it)+" הקלידו את השם";
+  $("irow").classList.remove("hidden"); const inp=$("ans"); inp.value=""; inp.disabled=false;
+  if(document.activeElement!==inp) inp.placeholder="געו כאן כדי להקליד…"; else inp.placeholder="הקלידו את השם…";
+  $("links").classList.remove("hidden"); $("hint").classList.toggle("hidden",!!S.oneShot);
+}
+function submitRecall(){
+  if(!S||S.locked||S.qmode!==4) return;
+  const v=$("ans").value; if(!nrm(v)) return;
+  const r=matchName(v,S.cur);
+  S.locked=true;
+  const it=ITEMS[S.cur];
+  if(r.ok){ if(S.cur&&isGeo(ITEMS[S.cur])) setMark(S.cur,"ok"); answer(true, r.exact?null:"✓ "+it.he); }
+  else answer(false,"התשובה: "+it.he+(r.other?" (כתבתם "+ITEMS[r.other].he+")":""),
+    {what:r.other?"כתבתם "+ITEMS[r.other].he+".":"", revText:"התשובה: <b>"+it.he+"</b> – הקלידו אותה.", after:()=>{ try{$("ans").select();}catch(e){} }});
+}
+$("check").onclick=submitRecall;
+$("ans").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(S&&S.locked){ if($("cont")) advance(); } else submitRecall(); } });
+$("ans").addEventListener("focus",()=>{ $("ans").placeholder="הקלידו את השם…"; });
+// buttons near the input must not steal focus, or the keyboard closes and reopens
+["check","hint","idk"].forEach(id=>$(id).addEventListener("pointerdown",e=>{ if(document.activeElement===$("ans")) e.preventDefault(); }));
+$("hint").onclick=()=>{ if(!S||S.locked) return; S.hinted=true; const he=ITEMS[S.cur].he; tip("מתחיל ב: "+he[0]+(he.length>6?" · "+he.length+" תווים":""),2500); };
+$("idk").onclick=()=>{ if(!S||S.locked) return; S.locked=true; const he=ITEMS[S.cur].he;
+  answer(false,"התשובה: "+he,{force:true,revText:"התשובה: <b>"+he+"</b> – הקלידו אותה.",after:()=>{ $("ans").value=""; }}); };
+
+function lev(a,b){
+  if(a===b) return 0; const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  let prev=Array.from({length:n+1},(_,i)=>i),cur=new Array(n+1);
+  for(let i=1;i<=m;i++){ cur[0]=i; for(let j=1;j<=n;j++){ cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1)); } [prev,cur]=[cur,prev]; }
+  return prev[n];
+}
+function itemDist(v,sv,it){
+  let best=99;
+  for(let i=0;i<it.keys.length;i++){
+    let k=it.keys[i], d=lev(v,k);
+    if(k.startsWith("ה")&&!v.startsWith("ה")) d=Math.min(d,lev(v,k.slice(1)));
+    if(v.startsWith("ה")&&!k.startsWith("ה")) d=Math.min(d,lev(v.slice(1),k));
+    const ds=lev(sv,it.skeys[i]); d=Math.min(d, ds===0?0.5:ds+0.5);
+    if(d<best) best=d;
+  }
+  return best;
+}
+function matchName(input,target){
+  const v=nrm(input), sv=strip(v);
+  let best=99,bestId=null; const dT=itemDist(v,sv,ITEMS[target]);
+  for(const id in ITEMS){ const d=itemDist(v,sv,ITEMS[id]); if(d<best){best=d;bestId=id;} }
+  const tl=ITEMS[target].keys[0].length;
+  const tol=tl<=3?0.5:tl<=6?1:2;
+  if(dT<=best && dT<=tol) return {ok:true,exact:dT===0};
+  return {ok:false,other:(best<=1&&bestId!==target)?bestId:null};
+}
+
+/* ---------- map taps ---------- */
+function onFeat(k,ev){
+  if(!S) return;
+  const F=FEAT[k];
+  if(S.mode===1){
+    if(S.chunk==="s0"){ exploreShow("C:"+F.cont); return; }
+    if(S.items.includes(k)){ exploreShow(k); return; }
+    tip(featName(k)+(F.type==="country"?" <small>(לא בחבילה הזו)</small>":""),1600); return;
+  }
+  if(S.locked||S.qmode!==3){ tip(featName(k),1300); return; }
+  const it=ITEMS[S.cur];
+  if(it.kind==="ocean"){ tip("זו יבשה – מחפשים אוקיינוס, געו במים",1600); return; }
+  if(it.kind==="cont"){
+    const ok=F.cont===it.cont; S.locked=true;
+    if(ok){ for(const x in FEAT) if(FEAT[x].cont===it.cont) setMark(x,"ok"); answer(true); }
+    else {
+      const wrongC=F.cont; for(const x in FEAT) if(FEAT[x].cont===wrongC) setMark(x,"bad");
+      if(!retryMode()) for(const x in FEAT) if(FEAT[x].cont===it.cont) setMark(x,"hl");
+      answer(false,"נגעתם "+bH(CONT[F.cont])+". "+it.he+" מסומנת בכתום.",
+        {what:"נגעתם "+bH(CONT[F.cont])+".", revText:it.he+" מסומנת בכתום – געו בה.",
+         reveal:()=>{ for(const x in FEAT) if(FEAT[x].cont===it.cont) setMark(x,"hl"); },
+         after:()=>setTimeout(()=>{ for(const x in FEAT) if(FEAT[x].cont===wrongC&&marks[x]==="bad") setMark(x,null); },900)});
+    }
+    return;
+  }
+  S.locked=true;
+  if(k===it.id){ setMark(k,S.persistMarks?"done":"ok"); rings=[]; drawFx(); answer(true); }
+  else if(retryMode()){
+    setMark(k,"bad"); tip(featName(k),1300);
+    answer(false,"",{what:"נגעתם "+bH(featName(k))+".", revText:it.he+" מסומנת בכתום – געו בה.",
+      reveal:()=>{ setMark(it.id,"hl"); const T=FEAT[it.id]; if(T.size*K<30) ringAt(T.c,16); onZoom(); ensureVisible(it.id); },
+      after:()=>setTimeout(()=>{ if(marks[k]==="bad") setMark(k,baseMark(k)); },900)});
+  }
+  else revealLocate(it,k);
+}
+function revealLocate(it,k){
+  if(k){ setMark(k,"bad"); }
+  setMark(it.id,"hl"); const F=FEAT[it.id]; if(F.size*K<30) ringAt(F.c,16); else {rings=[];drawFx();} onZoom(); ensureVisible(it.id);
+  answer(false,(k?"נגעתם "+bH(featName(k))+". ":"")+it.he+" מסומנת בכתום.");
+}
+function onWater(ev){
+  if(!S) return;
+  const pt=d3.pointer(ev,G.node()); const ll=proj.invert(pt); if(!ll) return;
+  const o=oceanAt(ll[0],ll[1]);
+  if(!o){ tip("הים הכספי – ים סגור, לא אוקיינוס",1600); return; }
+  if(S.mode===1){ if(S.chunk==="s0") exploreShow("O:"+o); else tip(OCEANS[o].he,1200); return; }
+  if(S.locked||S.qmode!==3){ return; }
+  const it=ITEMS[S.cur];
+  if(it.kind!=="ocean"){ tip("זה ים 🌊 – נסו שוב",1200); return; }
+  S.locked=true;
+  if("O:"+o===it.id){ oceanMark(o,"ok"); answer(true); }
+  else { oceanMark(o,"bad"); if(!retryMode()) oceanMark(it.id.slice(2),"hl");
+    answer(false,"נגעתם "+bH(OCEANS[o].he)+". "+it.he+" צבוע בכתום.",
+      {what:"נגעתם "+bH(OCEANS[o].he)+".", revText:it.he+" צבוע בכתום – געו בו.",
+       reveal:()=>oceanMark(it.id.slice(2),"hl"),
+       after:()=>setTimeout(()=>{ const e=OCEANS[o].el; if(e&&e.getAttribute("class").includes("bad")) oceanMark(o,null); },900)}); }
+}
+
+/* ---------- answer & finish ---------- */
+function answer(ok,msg,ctx){
+  const id=S.cur; const firstTry=!(id in S.first);
+  const counted = ok && !S.hinted;
+  if(firstTry){ S.first[id]=counted; S.answered++; if(S.type!=="chunk") srsUpdate(id,counted); }
+  if(!counted && !S.oneShot && !S.tries){
+    if(firstTry){ S.misses++; S.redo.push(id); if(S.type==="chunk"&&S.mode>1&&S.misses>=3) S.failNow=true; }
+    else S.queue.push(id); // wrong again in the correction round – once more at the end
+  }
+  // practice: a wrong answer never moves on – try again until right (2nd miss reveals the answer)
+  if(!ok && retryMode() && !S.failNow){
+    S.tries++;
+    const rev = S.tries>=2 || (ctx&&ctx.force);
+    if(rev && ctx && ctx.reveal) ctx.reveal();
+    const fb=$("fb"); fb.classList.remove("hidden"); fb.className="bad";
+    const note = S.tries===1 ? (S.phase==="redo"?"<br><small style='font-weight:500'>תחזור שוב בסוף.</small>":"<br><small style='font-weight:500'>תחזור גם בסוף הסבב · טעות "+S.misses+" מתוך 3</small>") : "";
+    fb.innerHTML=((ctx&&ctx.what)?ctx.what+" ":"")+(rev?(ctx&&ctx.revText||""):"<b>נסו שוב.</b>")+note;
+    $("act").innerHTML=""; progress();
+    if(S.qmode===4) $("links").classList.remove("hidden");
+    S.locked=false; if(ctx&&ctx.after) ctx.after();
+    return;
+  }
+  if(!ok && S.failNow && ctx && ctx.reveal) ctx.reveal();
+  if(S.type==="world" && !counted){ S.missed=(S.missed||[]); S.missed.push(id); }
+  progress();
+  const fb=$("fb"); fb.classList.remove("hidden");
+  $("links").classList.add("hidden");
+  if(ok){
+    fb.className=(counted||S.tries)?"ok":"info"; fb.textContent=((S.hinted&&!S.tries)?"נכון (עם רמז) ":"נכון! ")+(msg||"");
+    if(isGeo(ITEMS[id])&&S.qmode!==3) setMark(id,S.persistMarks?"done":"ok");
+    $("act").innerHTML=""; S.adv=setTimeout(advance, counted&&!msg?650:1100);
+  } else {
+    fb.className="bad"; fb.innerHTML=msg||(ctx&&ctx.what)||"לא נכון";
+    if(S.failNow) fb.innerHTML+=`<br><b>זו הטעות השלישית – הסבב יתחיל מחדש.</b>`;
+    else if(S.type==="chunk"&&S.mode>1) fb.innerHTML+=`<br><small style="font-weight:500">${S.phase==="redo"?"תחזור שוב בסוף.":"נחזור עליה בסוף הסבב · טעות "+S.misses+" מתוך 3"}</small>`;
+    $("act").innerHTML=`<button class="btn navy" id="cont">המשך</button>`; $("cont").onclick=advance;
+    $("cont").addEventListener("pointerdown",e=>{ if(document.activeElement===$("ans")) e.preventDefault(); });
+  }
+}
+function advance(){
+  if(!S) return; clearTimeout(S.adv);
+  if(S.failNow) return finish();
+  if(S.persistMarks){ const id=S.cur; if(marks[id]==="hl"||marks[id]==="ok") setMark(id,S.first[id]?"done":"miss"); for(const k in marks) if(marks[k]==="bad") setMark(k, null); rings=[]; drawFx(); }
+  askNext();
+}
+function finish(){
+  S.finished=true; markDay();
+  const total=S.total; const correct=Object.values(S.first).filter(Boolean).length;
+  const wrongIds=Object.keys(S.first).filter(k=>!S.first[k]);
+  const pct=S.mode===1?100:Math.round(correct/total*100);
+  let pass=false, html="";
+  const mistakes=wrongIds.length?`<p style="margin-bottom:6px"><b>כדאי לחזור על:</b></p><div class="mistakes">${wrongIds.map(k=>`<span>${ITEMS[k].he}</span>`).join("")}</div>`:"";
+  if(S.type==="chunk"){
+    pass = S.mode===1 || !S.failNow;
+    if(pass){
+      const prev=chunkLevel(S.chunk); P.chunks[S.chunk]=Math.max(prev,S.mode);
+      if(S.mode===4&&prev<4){ for(const id of CH[S.chunk].items) if(!P.srs[id]) P.srs[id]={b:1,d:Date.now()+DAY-3*3600e3}; }
+    }
+    save();
+    if(S.mode===1) html=`<div class="big">👀</div><h2>הכרתם את כולן</h2><p>עכשיו מתחילים לתרגל. השלב הבא: <b>זיהוי</b>.</p>`;
+    else if(pass&&S.mode===4) html=`<div class="big">🏆</div><p class="score">${pct}%</p><h2 style="text-align:center">החבילה "${CH[S.chunk].title}" הושלמה!</h2><p>${S.chunk==="s0"?"היבשות והאוקיינוסים":S.chunk==="ukB"?"ארבע הארצות":"המדינות"} נכנסו לחזרה היומית – הם יחזרו מחר, ואז במרווחים הולכים וגדלים.${S.chunk==="s0"?" עכשיו נפתחות המדינות.":""}</p>${mistakes}`;
+    else if(pass) html=`<div class="big">✅</div><p class="score">${pct}%</p><h2 style="text-align:center">עברתם!</h2><p>${wrongIds.length?"על הטעויות כבר עברתם שוב בסבב התיקון. ":""}השלב הבא בחבילה: <b>${MODES[S.mode+1].n}</b> – ${mdesc(S.mode+1,S.chunk)}.</p>${mistakes}`;
+    else html=`<div class="big">🔁</div><h2 style="text-align:center">3 טעויות – מתחילים מחדש</h2><p>זה נורמלי – ככה זה נכנס לראש.</p>${mistakes}`;
+  } else if(S.type==="exam"){
+    pass=pct>=90; const key="ex_"+S.cont; const prev=P.exams[key]||{};
+    P.exams[key]={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
+    html=pass?`<div class="big">🎓</div><p class="score">${pct}%</p><h2 style="text-align:center">עברתם את מבחן ${CONT[S.cont]}!</h2><p>נפתחו המדינות הקטנות והנידחות של ${CONT[S.cont]} (שלב 2). אפשר להמשיך ליבשת הבאה או אליהן – ההמלצה: קודם כל היבשות במוכרות.</p>${mistakes}`
+      :`<div class="big">📚</div><p class="score">${pct}%</p><h2 style="text-align:center">עוד לא – צריך 90%</h2><p>הטעויות כבר נכנסו לחזרה של מחר. מומלץ לחזור על החבילות שבהן נפלתם (אפשר לבחור שלב 'שליפה' בכל חבילה), ואז לנסות שוב.</p>${mistakes}`;
+  } else if(S.type==="world"){
+    pass=pct>=90; const prev=P.exams.world||{}; P.exams.world={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
+    html=`<div class="big">${pass?"🌍":"🗺️"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${pass?"אתם קוראים מפה עיוורת!":"כמעט שם"}</h2><p>${correct} מתוך ${total} מדינות. ${pass?"הישג אמיתי.":"הטעויות נכנסו לחזרה היומית."} סגרו את החלון כדי לראות את המפה הצבועה.</p>${mistakes}`;
+  } else {
+    save();
+    html=`<div class="big">${pct>=90?"💪":"👍"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${S.type==="review"?"החזרה הושלמה":"סיימתם"}</h2><p>${correct} מתוך ${total}. ${wrongIds.length?"מה שטעיתם בו יחזור מחר.":"הכול נדחה לחזרה רחוקה יותר."}</p>${mistakes}`;
+  }
+  const again = S.type==="chunk"&&!pass ? `<button class="btn" id="r2">להתחיל מחדש</button><div class="gap"></div>` :
+                S.type==="chunk"&&pass&&S.mode<4 ? `<button class="btn" id="r3">המשך ל${MODES[S.mode+1].n} ←</button><div class="gap"></div>` :
+                S.type==="exam"&&!pass ? `<button class="btn sec" id="r2">לנסות שוב עכשיו</button><div class="gap"></div>` : "";
+  const extra = S.type==="world" ? `<button class="btn sec" id="r4">להסתכל על המפה</button><div class="gap"></div>` : "";
+  sheet(html+again+extra+`<button class="btn ${again?"sec":""}" id="r1">חזרה למסלול</button>`);
+  const sv={...S};
+  $("r1").onclick=()=>{closeSheet();closePlay();};
+  if($("r2")) $("r2").onclick=()=>{closeSheet(); sv.type==="chunk"?startChunk(sv.chunk,sv.mode):startExam(sv.cont);};
+  if($("r3")) $("r3").onclick=()=>{closeSheet(); startChunk(sv.chunk,sv.mode+1);};
+  if($("r4")) $("r4").onclick=()=>{closeSheet(); for(const k in marks) if(marks[k]==="hl") setMark(k,"miss"); for(const id of S.queue||[]) setMark(id,"miss"); resetPanel(); $("q").textContent="המפה שלכם"; $("qsub").textContent="ירוק – מצאתם · אדום – פספסתם. ✕ למעלה כדי לצאת."; frameTo(worldBox()); S.locked=true; };
+}
+
+/* =============================== MODAL & HOME =============================== */
+function sheet(html){ $("sheet").innerHTML=html; $("modal").classList.remove("hidden"); $("sheet").scrollTop=0; }
+function closeSheet(){ $("modal").classList.add("hidden"); }
+$("modal").addEventListener("click",e=>{ if(e.target.id==="modal"&&!$("modal").dataset.sticky) closeSheet(); });
+
+function toastHome(t){ sheet(`<p style="text-align:center;font-size:17px">${t}</p><button class="btn" id="m1">סגירה</button>`); $("m1").onclick=closeSheet; }
+
+function chunkSheet(id){
+  const c=CH[id]; const lv=chunkLevel(id);
+  let html=`<h2>${c.title}</h2><p style="font-size:14px;color:#6b7682;margin-bottom:6px">${c.items.map(x=>ITEMS[x].he).join(" · ")}</p><div class="steps">`;
+  for(let m=1;m<=4;m++){
+    const st = m<=lv?"done":m===lv+1?"cur":"lock";
+    html+=`<button class="step ${st}" data-m="${m}" ${st==="lock"?"disabled":""}><span class="n">${st==="done"?"✓":m}</span><span><b>${MODES[m].n}</b><small>${mdesc(m,id)}</small></span></button>`;
+  }
+  html+=`</div><p style="font-size:13.5px;color:#6b7682">${lv>=4?"החבילה הושלמה. אפשר לתרגל כל שלב שוב בכל זמן – זה לא פוגע בהתקדמות.":"כל שלב נפתח אחרי שעוברים את הקודם. שלבים שעברתם – אפשר לחזור עליהם."}</p><button class="btn sec" id="m0">סגירה</button>`;
+  sheet(html);
+  $("sheet").querySelectorAll(".step:not([disabled])").forEach(b=>b.onclick=()=>{closeSheet();startChunk(id,+b.dataset.m);});
+  $("m0").onclick=closeSheet;
+}
+
+function go(step){
+  if(step.kind==="chunk") startChunk(step.id,step.mode);
+  else if(step.kind==="exam") startExam(step.cont);
+  else if(step.kind==="review") startReview();
+  else if(step.kind==="world") startWorld();
+  else startQuick();
+}
+
+function row(cls,ic,name,small,right,attrs){ return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
+function dots(id){ const lv=chunkLevel(id); return `<span class="dots">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span>`; }
+function chunkRow(c){
+  const done=chunkDone(c.id), av=chunkAvail(c.id);
+  return row(done?"done":av?"avail":"locked", done?"✓":av?"▶":"🔒", c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
+}
+
+function renderHome(){
+  if(!P.name){ onboarding(); }
+  const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
+  const ns=nextStep();
+  let h=`<div class="top"><div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""} 👋</div><button class="iconbtn" id="settings" aria-label="הגדרות">⚙</button></div>
+   <div class="stats"><div class="stat"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו</span></div><div class="stat"><b>${lt}</b><span>בזיכרון ארוך-טווח</span></div><div class="stat"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף</span></div></div>
+   <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
+  h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה ←</button></div>`;
+  if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
+  // phase 0
+  h+=`<div class="phase"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}</div></div>`;
+  // phase 1
+  const kTotal=CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0);
+  h+=`<div class="phase"><h3>שלב 1 · המדינות המוכרות (${kTotal})</h3><p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
+  for(const cont of CONT_ORDER){
+    const list=chunksOf(cont,"K"); const n=list.reduce((a,c)=>a+c.items.length,0); const dn=list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
+    h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${dn}/${n}</span></div>${list.map(chunkRow).join("")}`;
+    if(hasExam(cont)){ const ex=P.exams["ex_"+cont]; const pass=examPassed(cont), av=examAvail(cont);
+      h+=row(pass?"done":av?"avail":"locked", pass?"✓":av?"🎓":"🔒","מבחן "+CONT[cont], pass?"עבר · שיא "+ex.best+"%":ex?"שיא "+ex.best+"% · צריך 90%":"כל המוכרות של היבשת, בלי רמזים","",`data-exam="${cont}"`); }
+    for(const b of CHUNKS.filter(c=>c.cont===cont&&c.tier==="B")){ const done=chunkDone(b.id), av=chunkAvail(b.id);
+      h+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
+    h+=`</div>`;
+  }
+  h+=`</div>`;
+  // phase 2
+  const hTotal=CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0);
+  h+=`<div class="phase"><h3>שלב 2 · הקטנות והנידחות (${hTotal})</h3><p class="sub">מיקרו-מדינות, איים ומובלעות. כל יבשת נפתחת אחרי שסיימתם את המוכרות שלה ועברתם את המבחן.</p>`;
+  for(const cont of CONT_ORDER){
+    const list=chunksOf(cont,"H"); if(!list.length) continue;
+    h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0)}/${list.reduce((a,c)=>a+c.items.length,0)}</span></div>${list.map(chunkRow).join("")}</div>`;
+  }
+  h+=`</div>`;
+  // phase 3
+  const w=P.exams.world;
+  h+=`<div class="phase"><h3>שלב 3 · המפה העיוורת</h3><p class="sub">המטרה הסופית: כל העולם, בלי עזרה.</p><div class="cont">
+    ${row(w&&w.pass?"done":allDone()?"avail":"locked", w&&w.pass?"✓":allDone()?"🌍":"🔒","מפה עיוורת – 197 מדינות", w?"שיא "+w.best+"%":"נפתח אחרי שכל החבילות הושלמו","",`data-world="1"`)}
+    ${row(quickAvail()?"avail":"locked", quickAvail()?"⚡":"🔒","מבחן עולמי מהיר", "30 פריטים אקראיים ממה שלמדתם","",`data-quick="1"`)}
+  </div></div>`;
+  h+=`<p class="foot" id="foot"></p></div>`;
+  $("home").innerHTML=h;
+  updFoot();
+  $("gonext").onclick=()=>go(ns);
+  if($("gorev")) $("gorev").onclick=startReview;
+  $("settings").onclick=settings;
+  $("home").querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
+  $("home").querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });
+  $("home").querySelector("[data-world]").onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 0–2 הושלמו."); startWorld(); };
+  $("home").querySelector("[data-quick]").onclick=()=>{ if(!quickAvail()) return toastHome("🔒 נפתח אחרי שמסיימים לפחות חבילה אחת של מדינות."); startQuick(); };
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function onboarding(){
+  $("modal").dataset.sticky="1";
+  sheet(`<div class="big">🗺️</div><h2>בואו נלמד לקרוא מפה עיוורת</h2>
+  <p>המטרה: להסתכל על מפת עולם בלי שמות, ולדעת מה כל דבר. כך זה עובד:</p>
+  <ul>
+   <li><b>שלב 0</b> – יבשות ואוקיינוסים. 10 דקות.</li>
+   <li><b>שלב 1</b> – ${CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0)} המדינות המוכרות, יבשת אחרי יבשת, בחבילות קטנות לפי אזור.</li>
+   <li><b>שלב 2</b> – ${CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0)} הקטנות והנידחות: מיקרו-מדינות, איים, מובלעות.</li>
+   <li><b>שלב 3</b> – המפה העיוורת: כל העולם, בלי עזרה.</li>
+  </ul>
+  <p>כל חבילה עוברת 4 שלבים, מהקל לקשה: <b>חקירה ← זיהוי ← איתור ← שליפה</b>. וחזרה יומית קצרה דואגת שמה שלמדתם לא יישכח.</p>
+  <p>אתם לא צריכים לזכור את כל זה – במסך הראשי תמיד יחכה לכם <b>"הצעד הבא"</b>.</p>
+  <input class="intro-name" id="nm" placeholder="איך קוראים לך?" maxlength="20">
+  <button class="btn" id="m1">בואו נתחיל</button>`);
+  $("m1").onclick=()=>{ const n=$("nm").value.trim(); if(!n){ $("nm").focus(); return; } P.name=n; save(); delete $("modal").dataset.sticky; closeSheet(); renderHome(); };
+}
+
+function settings(){
+  sheet(`<h2>הגדרות וגיבוי</h2>
+  <p style="font-size:14px">${cloudState==="cloud"?"ההתקדמות נשמרת בחשבון שלך ומסתנכרנת בין מכשירים. קוד גיבוי הוא רשת ביטחון נוספת.":"ההתקדמות שמורה בדפדפן במכשיר הזה. כדי לגבות או להעביר למכשיר אחר: מעתיקים את הקוד ושומרים אותו (למשל בהודעה לעצמכם)."}</p>
+  <button class="btn sec" id="exp">העתקת קוד גיבוי</button><div class="gap"></div>
+  <textarea id="impt" placeholder="להדביק כאן קוד גיבוי לשחזור"></textarea><div class="gap"></div>
+  <button class="btn sec" id="imp">שחזור מקוד</button><div class="gap"></div>
+  <button class="btn sec" id="how">איך האפליקציה עובדת?</button><div class="gap"></div>
+  <button class="btn sec" id="ren">שינוי שם</button><div class="gap"></div>
+  <button class="btn sec" id="rst" style="color:#d93a3a">איפוס כל ההתקדמות</button><div class="gap"></div>
+  <button class="btn" id="m0">סגירה</button>`);
+  $("m0").onclick=closeSheet;
+  $("exp").onclick=()=>{ const code=btoa(unescape(encodeURIComponent(JSON.stringify(P)))); $("impt").value=code; $("impt").select();
+    const done=()=>{$("exp").textContent="✓ הועתק – שמרו אותו במקום בטוח";};
+    if(navigator.clipboard) navigator.clipboard.writeText(code).then(done,()=>{$("exp").textContent="הקוד מופיע למטה – העתיקו ידנית";}); else $("exp").textContent="הקוד מופיע למטה – העתיקו ידנית"; };
+  $("imp").onclick=()=>{ try{ const o=JSON.parse(decodeURIComponent(escape(atob($("impt").value.trim())))); if(!o||typeof o!=="object"||!o.chunks) throw 0; P=o; fixP(); save(); closeSheet(); renderHome(); toastHome("✓ ההתקדמות שוחזרה"); }catch(e){ $("imp").textContent="הקוד לא תקין"; } };
+  $("how").onclick=()=>{ P.name=P.name; closeSheet(); const n=P.name; P.name=""; onboarding(); P.name=n; $("nm").value=n; };
+  $("ren").onclick=()=>{ sheet(`<h2>שינוי שם</h2><input class="intro-name" id="nn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
+    $("nn").value=P.name; $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("nn").value.trim(); if(n){P.name=n;save();renderHome();} closeSheet(); }; };
+  $("rst").onclick=()=>{ sheet(`<h2>לאפס הכול?</h2><p>כל ההתקדמות תימחק מהמכשיר הזה. אי אפשר לבטל.</p><button class="btn" id="a1" style="background:#d93a3a">כן, לאפס</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
+    $("a1").onclick=()=>{ const n=P.name; P={name:n,chunks:{},exams:{},srs:{},intro:{},days:[],created:Date.now()}; save(); closeSheet(); renderHome(); };
+    $("a2").onclick=closeSheet; };
+}
+
+// keep the play screen exactly above the on-screen keyboard (map shrinks, panel stays visible)
+const VV=window.visualViewport;
+function fitVV(){
+  if(!VV) return; const play=$("play"); if(play.classList.contains("hidden")) return;
+  const full=Math.abs(VV.height-window.innerHeight)<2&&VV.offsetTop===0;
+  play.style.top=full?"":VV.offsetTop+"px"; play.style.height=full?"":VV.height+"px"; play.style.bottom=full?"":"auto";
+  requestAnimationFrame(()=>{ const b=$("mapbox").getBoundingClientRect(); if(G&&Math.abs(b.height-H)>4){ H=Math.max(120,b.height);
+    if(S&&S.cur&&ITEMS[S.cur]&&isGeo(ITEMS[S.cur])) setTimeout(()=>{ if(S&&S.cur) ensureVisible(S.cur); },60); } });
+}
+if(VV){ VV.addEventListener("resize",fitVV); VV.addEventListener("scroll",fitVV); }
+let rz=null;
+window.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(!$("play").classList.contains("hidden")){ const b=$("mapbox").getBoundingClientRect(); if(Math.abs(b.width-W)>40){ render(); if(curFrame) frameTo(curFrame,true);} } },250); });
+
+renderHome();
+cloudInit();
+window.__app={P,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,get S(){return S;},nextStep};
+})();
