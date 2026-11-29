@@ -22,8 +22,9 @@
 ```
 cd src
 npm install
-node build-data.js        # גבולות: world-atlas 50m + Natural Earth (בריטניה)
+curl -L -o ne10.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson
+node build-data.js        # גבולות Natural Earth 10m; מדינות זעירות נשמרות בפירוט מלא
 node assemble.js ../index.html --pwa
 ```
 
-מקור הגבולות: [Natural Earth](https://www.naturalearthdata.com/) דרך `world-atlas`. גבולות האוקיינוסים מוסכמים ומוצגים בקירוב (ראו `oceanAt` ו-`oceanLines` ב-`app.js`).
+מקור הגבולות: [Natural Earth](https://www.naturalearthdata.com/) ברזולוציה 10m (מדינות) ו-map units (בריטניה). מדינות זעירות מוצגות גם בזכוכית מגדלת. גבולות האוקיינוסים מוסכמים ומוצגים בקירוב (ראו `oceanAt` ו-`oceanLines` ב-`app.js`).

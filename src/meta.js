@@ -234,12 +234,16 @@ exports.CHUNKS = [
 
 // merge into another feature (same color/answer)
 exports.MERGE = {
+ "Dhekelia":"Cyprus","Southern Patagonian Ice Field":"Argentina","Akrotiri":"Cyprus","Cyprus U.N. Buffer Zone":"Cyprus","USNB Guantanamo Bay":"Cuba","Baikonur":"Kazakhstan",
  "Somaliland":"Somalia","N. Cyprus":"Cyprus","Åland":"Finland","Jersey":"United Kingdom","Guernsey":"United Kingdom",
  "Isle of Man":"United Kingdom","Ashmore and Cartier Is.":"Australia","Indian Ocean Ter.":"Australia"
 };
 
 // territories: shown, not quizzed. [hebrew, owner note, continent]
+exports.DROP = ["Brazilian I.","U.S. Minor Outlying Is.","Coral Sea Is.","Spratly Is.","Clipperton I.","Bajo Nuevo Bank","Serranilla Bank","Scarborough Reef"];
 exports.TERR = {
+ "Gibraltar":["גיברלטר","טריטוריה בריטית","eu"],
+ "Bir Tawil":["ביר טאוויל","שטח הפקר – גם מצרים וגם סודאן לא תובעות אותו","af"],
  "Greenland":["גרינלנד","טריטוריה של דנמרק","na"],
  "W. Sahara":["סהרה המערבית","שטח שנוי במחלוקת (בשליטת מרוקו ברובו)","af"],
  "Puerto Rico":["פוארטו ריקו","טריטוריה של ארה\"ב","na"],

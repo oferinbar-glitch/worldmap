@@ -20,7 +20,7 @@ const OCEANS = {
 const CFRAME = {eu:[[-25,34],[45,71]],as:[[25,-11],[150,56]],af:[[-26,-36],[58,38]],na:[[-168,6],[-52,72]],sa:[[-85,-57],[-33,13]],oc:[[110,-48],[-171,12]]};
 // frame overrides for countries whose main polygon is unhelpful
 const FOVR = {"Russia":[[27,42],[75,70]],"Kiribati":[[168,-5],[178,5]],"Tuvalu":[[176,-11],[182,-6]]};
-const POINT_OVR = {"Kiribati":[173.0,1.4],"Tuvalu":[179.2,-8.5]};
+const POINT_OVR = {"Kiribati":[173.0,1.4]};
 
 const ITEMS = {};
 function nrm(s){
@@ -193,7 +193,6 @@ features.forEach(f=>{
   const k=f.properties.k, isC=f.properties.t==="c";
   FEAT[k]={key:k,type:isC?"country":(k==="Antarctica"?"anta":"terr"),cont:isC?ITEMS[k].cont:D.terr[k][2],feature:f};
 });
-FEAT["Tuvalu"]={key:"Tuvalu",type:"country",cont:"oc",feature:null};
 topojson.feature(D.uk,D.uk.objects.u).features.forEach(f=>{ const k=f.properties.k; FEAT[k]={key:k,type:"sub",cont:"eu",feature:f}; });
 
 // Ocean rules. Every rule here matches a dashed line drawn by oceanLines().
@@ -290,6 +289,7 @@ function render(){
     const F=FEAT[k];
     if(F.feature){
       F.el=(F.type==="sub"?gSub:gLand).append("path").attr("class","land"+((F.type==="terr"||F.type==="anta")?" terr":"")).attr("d",path(F.feature)).on("click",ev=>onFeat(k,ev)).node();
+      F.full=path.bounds(F.feature);
       const mp=polyMain(F.feature.geometry);
       const b=path.bounds(mp); F.frame=b; F.c=path.centroid(mp);
       F.size=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1]);
@@ -305,7 +305,7 @@ function render(){
     }
   }
   for(const o in OCEANS){ const p=proj(OCEANS[o].c); OCEANS[o].p=p; }
-  zoom=d3.zoom().scaleExtent([1,90]).translateExtent([[S[0][0]-W*.3,S[0][1]-H*.5],[S[1][0]+W*.3,S[1][1]+H*.5]])
+  zoom=d3.zoom().scaleExtent([1,40000]).translateExtent([[S[0][0]-W*.3,S[0][1]-H*.5],[S[1][0]+W*.3,S[1][1]+H*.5]])
     .clickDistance(10).tapDistance(12).on("zoom",ev=>{curT=ev.transform;K=curT.k;G.attr("transform",curT);onZoom();});
   svg.call(zoom).on("dblclick.zoom",null);
   svg.call(zoom.transform,curT);
@@ -315,7 +315,7 @@ function render(){
 function onZoom(){
   for(const k in FEAT){ const F=FEAT[k]; if(!F.mk) continue;
     const m=marks[k]; const tgt=m==="hl"||m==="ok"||m==="bad"||m==="done"||m==="miss";
-    const show = !(S&&S.chunk==="s0") && m!=="dim" && ((F.size*K<8 && K>=2.5) || (tgt && F.size*K<14));
+    const show = !(S&&S.chunk==="s0") && m!=="dim" && F.size*K<8 && (K>=2.5 || tgt);
     F.mk.style.display=show?"":"none";
     const v=F.mk.childNodes[1], h=F.mk.childNodes[0];
     v.setAttribute("r",(marks[k]==="hl"?6:4.5)/K); h.setAttribute("r",13/K);
@@ -329,7 +329,7 @@ function applyMark(k){
   if(F.mk) F.mk.setAttribute("class","mk"+(F.type!=="country"?" t":"")+(c?" "+c:""));
 }
 function setMark(k,c){ if(c) marks[k]=c; else delete marks[k]; applyMark(k); }
-function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); clearOceans(); onZoom(); }
+function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); clearOceans(); hideMag(); onZoom(); }
 let rings=[];
 function drawFx(){
   if(!gFx) return; gFx.selectAll("*").remove();
@@ -503,6 +503,7 @@ function exploreShow(id,fromChip){
   exHL.forEach(k=>setMark(k,S.chunk==="s0"?null:(S.items.includes(k)?"seen":"dim"))); exHL=[]; rings=[]; drawFx();
   if(isGeo(it)){
     setMark(id,"hl"); exHL=[id]; tip(it.he,2200);
+    if(FEAT[id].size*K<14){ showMag(id); ringAt(FEAT[id].c,16); } else hideMag();
     if(fromChip) ensureVisible(id);
     setTimeout(()=>{ if(marks[id]==="hl"&&S&&S.mode===1) setMark(id,"seen"); },1400);
   } else if(it.kind==="cont"){
@@ -528,6 +529,7 @@ function askNext(){
   // clear transient marks
   for(const k in marks){ const c=marks[k]; if(c==="hl"||c==="ok"||c==="bad") setMark(k, S.type==="chunk"&&S.chunk!=="s0"&&!S.items.includes(k)?"dim":null); }
   rings=[]; drawFx(); clearOceans();
+  hideMag();
   if(S.perItemFrame){ const it=ITEMS[S.cur]; frameTo(it.kind==="sub"?boxForItems(CH.ukB.items):isGeo(it)?contBox(it.cont):worldBox()); }
   progress();
   const it=ITEMS[S.cur];
@@ -538,9 +540,33 @@ function askNext(){
   else if(S.qmode===3) askLocate(it);
   else askRecall(it);
 }
+// Magnifier: tiny countries (Vatican, Monaco…) are shown with their real borders in a round
+// inset, while the main map keeps its context. Paths are reused from the main map.
+function showMag(id){
+  const F=FEAT[id], box=$("magbox"), m=d3.select("#mag"); if(!F||!F.c||!F.el){ hideMag(); return; }
+  const R=70, km=Math.min(40000,Math.max(K*2,22/Math.max(F.size,1e-6))), half=R/km;
+  const cx=F.c[0], cy=F.c[1];
+  m.selectAll("*").remove();
+  const g=m.append("g").attr("transform",`translate(${R},${R}) scale(${km}) translate(${-cx},${-cy})`);
+  for(const k in FEAT){ const E=FEAT[k]; if(!E.el||!E.full||E.type==="sub") continue;
+    const b=E.full; if(b[1][0]<cx-half||b[0][0]>cx+half||b[1][1]<cy-half||b[0][1]>cy+half) continue;
+    g.append("path").attr("d",E.el.getAttribute("d")).attr("class","land"+(k===id?" hl":"")); }
+  box.classList.remove("hidden");
+}
+function hideMag(){ $("magbox").classList.add("hidden"); }
+// Tiny countries (Vatican, Monaco…): zoom in until their real borders are clearly visible.
+function focusSmall(id){
+  const F=FEAT[id]; if(!F||!F.size||F.size*K>=18) return;
+  const k=Math.min(40000,Math.max(K,80/F.size));
+  S.zoomedIn=true;
+  svg.transition().duration(550).call(zoom.transform,d3.zoomIdentity.translate(W/2-k*F.c[0],H/2-k*F.c[1]).scale(k));
+}
 function highlightTarget(id){
   const it=ITEMS[id];
-  if(isGeo(it)){ setMark(id,"hl"); const F=FEAT[id]; const kk=S.perItemFrame?frameT(contBox(it.cont)).k:K; if(F.size*kk<14) ringAt(F.c,16); else rings=[]; drawFx(); onZoom(); if(S.type!=="chunk"&&!S.perItemFrame) ensureVisible(id); }
+  if(isGeo(it)){ setMark(id,"hl"); const F=FEAT[id];
+    const kk=S.perItemFrame?frameT(contBox(it.cont)).k:K;
+    if(F.size*kk<14){ ringAt(F.c,16); if(it.kind!=="sub") showMag(id); } else { rings=[]; drawFx(); }
+    onZoom(); if(S.type!=="chunk"&&!S.perItemFrame) ensureVisible(id); }
   else if(it.kind==="cont"){ for(const k in FEAT) if(FEAT[k].cont===it.cont) setMark(k,"hl"); }
   else { oceanMark(id.slice(2),"hl"); }
 }
@@ -651,14 +677,14 @@ function onFeat(k,ev){
   else if(retryMode()){
     setMark(k,"bad"); tip(featName(k),1300);
     answer(false,"",{what:"נגעתם "+bH(featName(k))+".", revText:it.he+" מסומנת בכתום – געו בה.",
-      reveal:()=>{ setMark(it.id,"hl"); const T=FEAT[it.id]; if(T.size*K<30) ringAt(T.c,16); onZoom(); ensureVisible(it.id); },
+      reveal:()=>{ setMark(it.id,"hl"); const T=FEAT[it.id]; if(T.size*K<30) ringAt(T.c,16); if(T.size*K<14) showMag(it.id); onZoom(); ensureVisible(it.id); },
       after:()=>setTimeout(()=>{ if(marks[k]==="bad") setMark(k,baseMark(k)); },900)});
   }
   else revealLocate(it,k);
 }
 function revealLocate(it,k){
   if(k){ setMark(k,"bad"); }
-  setMark(it.id,"hl"); const F=FEAT[it.id]; if(F.size*K<30) ringAt(F.c,16); else {rings=[];drawFx();} onZoom(); ensureVisible(it.id);
+  setMark(it.id,"hl"); const F=FEAT[it.id]; if(F.size*K<30) ringAt(F.c,16); else {rings=[];drawFx();} if(F.size*K<14) showMag(it.id); onZoom(); ensureVisible(it.id);
   answer(false,(k?"נגעתם "+bH(featName(k))+". ":"")+it.he+" מסומנת בכתום.");
 }
 function onWater(ev){
@@ -809,6 +835,10 @@ function renderHome(){
    <div class="stats"><div class="stat"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו</span></div><div class="stat"><b>${lt}</b><span>בזיכרון ארוך-טווח</span></div><div class="stat"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף</span></div></div>
    <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
   h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה ←</button></div>`;
+  const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  const standalone=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+  if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+    h+=`<div class="review" style="background:#eaf3fb;border-color:#bcd6ee"><span style="font-size:24px">📲</span><span class="t"><b>למסך מלא באייפון</b><br>${other?"פתחו את הקישור ב-<b>Safari</b> (לא בכרום), ואז: ":""}כפתור השיתוף ⬆️ ← <b>הוספה למסך הבית</b>, ופותחים רק מהאייקון.</span></div>`; }
   if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
   // phase 0
   h+=`<div class="phase"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}</div></div>`;
