@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#16324f">
 <title>מפה עיוורת – לומדים את העולם</title>
 <style>
@@ -130,6 +130,10 @@ input{font:inherit}
 #chips button.seen{background:#fff0c2}
 #chips button.seen::before{content:"✓ ";color:var(--ok);font-weight:700}
 #act{margin-top:10px}
+/* while typing: compact panel so the map keeps as much room as possible */
+#play.kb #qsub,#play.kb .mapbtns{display:none}
+#play.kb #panel{padding-top:10px}
+#play.kb #q{font-size:16px;margin-bottom:8px}
 
 /* ---------- modal ---------- */
 .modal{position:fixed;inset:0;background:rgba(10,25,40,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50;padding:0}

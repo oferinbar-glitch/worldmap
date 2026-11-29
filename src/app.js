@@ -363,10 +363,11 @@ function boxForItems(ids){
 }
 function contBox(cont){ return cont&&CFRAME[cont]?lonlatBox(CFRAME[cont]):worldBox(); }
 function inView(p){ const x=curT.applyX(p[0]), y=curT.applyY(p[1]); return x>20&&x<W-20&&y>20&&y<H-20; }
-function ensureVisible(key){
-  const F=FEAT[key]; if(!F||inView(F.c)) return;
-  const b=F.frame; const cx=(b[0][0]+b[1][0])/2, cy=(b[0][1]+b[1][1])/2; const s=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1],W/6);
-  svg.transition().duration(600).call(zoom.transform,frameT([[cx-s,cy-s],[cx+s,cy+s]],12));
+// Bring a feature into view by PANNING only – the zoom level the person chose is never changed.
+function ensureVisible(key,instant){
+  const F=FEAT[key]; if(!F||!F.c||inView(F.c)) return;
+  const t=d3.zoomIdentity.translate(W/2-curT.k*F.c[0],H/2-curT.k*F.c[1]).scale(curT.k);
+  if(instant) svg.call(zoom.transform,t); else svg.transition().duration(450).call(zoom.transform,t);
 }
 $("zin").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1.8);
 $("zout").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1/1.8);
@@ -581,11 +582,12 @@ function submitRecall(){
   const it=ITEMS[S.cur];
   if(r.ok){ if(S.cur&&isGeo(ITEMS[S.cur])) setMark(S.cur,"ok"); answer(true, r.exact?null:"✓ "+it.he); }
   else answer(false,"התשובה: "+it.he+(r.other?" (כתבתם "+ITEMS[r.other].he+")":""),
-    {what:r.other?"כתבתם "+ITEMS[r.other].he+".":"", revText:"התשובה: <b>"+it.he+"</b> – הקלידו אותה.", after:()=>{ try{$("ans").select();}catch(e){} }});
+    {what:r.other?"כתבתם "+ITEMS[r.other].he+".":"", revText:"התשובה: <b>"+it.he+"</b> – הקלידו אותה.", after:()=>{ if(document.activeElement===$("ans")) try{$("ans").select();}catch(e){} }});
 }
 $("check").onclick=submitRecall;
 $("ans").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(S&&S.locked){ if($("cont")) advance(); } else submitRecall(); } });
-$("ans").addEventListener("focus",()=>{ $("ans").placeholder="הקלידו את השם…"; });
+$("ans").addEventListener("focus",()=>{ $("ans").placeholder="הקלידו את השם…"; $("play").classList.add("kb"); });
+$("ans").addEventListener("blur",()=>{ $("play").classList.remove("kb"); });
 // buttons near the input must not steal focus, or the keyboard closes and reopens
 ["check","hint","idk"].forEach(id=>$(id).addEventListener("pointerdown",e=>{ if(document.activeElement===$("ans")) e.preventDefault(); }));
 $("hint").onclick=()=>{ if(!S||S.locked) return; S.hinted=true; const he=ITEMS[S.cur].he; tip("מתחיל ב: "+he[0]+(he.length>6?" · "+he.length+" תווים":""),2500); };
@@ -892,12 +894,22 @@ function settings(){
 
 // keep the play screen exactly above the on-screen keyboard (map shrinks, panel stays visible)
 const VV=window.visualViewport;
+// Keyboard opening/closing: keep the play screen above it. The map keeps its zoom; it only
+// slides so the marked country stays visible. Small jitters (suggestion bar etc.) are ignored.
+let vvT=null;
 function fitVV(){
   if(!VV) return; const play=$("play"); if(play.classList.contains("hidden")) return;
-  const full=Math.abs(VV.height-window.innerHeight)<2&&VV.offsetTop===0;
-  play.style.top=full?"":VV.offsetTop+"px"; play.style.height=full?"":VV.height+"px"; play.style.bottom=full?"":"auto";
-  requestAnimationFrame(()=>{ const b=$("mapbox").getBoundingClientRect(); if(G&&Math.abs(b.height-H)>4){ H=Math.max(120,b.height);
-    if(S&&S.cur&&ITEMS[S.cur]&&isGeo(ITEMS[S.cur])) setTimeout(()=>{ if(S&&S.cur) ensureVisible(S.cur); },60); } });
+  clearTimeout(vvT); vvT=setTimeout(()=>{
+    const full=Math.abs(VV.height-window.innerHeight)<2&&VV.offsetTop<1;
+    play.style.top=full?"":VV.offsetTop+"px"; play.style.height=full?"":VV.height+"px"; play.style.bottom=full?"":"auto";
+    requestAnimationFrame(()=>{ const b=$("mapbox").getBoundingClientRect(); if(!G) return;
+      const oldH=H, newH=Math.max(120,b.height); if(Math.abs(newH-oldH)<60) return;
+      // keep the same map point at the centre of the (smaller/larger) visible area, same zoom
+      const t=d3.zoomIdentity.translate(curT.x,curT.y+(newH-oldH)/2).scale(curT.k);
+      H=newH; svg.call(zoom.transform,t);
+      if(S&&S.cur&&ITEMS[S.cur]&&isGeo(ITEMS[S.cur])) ensureVisible(S.cur,true);
+    });
+  },120);
 }
 if(VV){ VV.addEventListener("resize",fitVV); VV.addEventListener("scroll",fitVV); }
 let rz=null;
