@@ -394,12 +394,7 @@ function closePlay(){
   S=null; showOceanLines(false); showSubs(false); clearMarks(); contColors(false); hideTip();
   $("play").classList.add("hidden"); $("home").classList.remove("hidden"); renderHome();
 }
-$("quit").onclick=()=>{
-  if(S&&S.started&&S.mode!==1&&S.answered>0&&!S.finished){
-    sheet(`<h2>לצאת באמצע?</h2><p>ההתקדמות בסבב הזה לא תישמר. (מה שכבר עבר לחזרות – נשמר.)</p><button class="btn" id="m1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="m2">לצאת</button>`);
-    $("m1").onclick=closeSheet; $("m2").onclick=()=>{closeSheet();closePlay();};
-  } else closePlay();
-};
+$("quit").onclick=()=>{ snap(); closePlay(); };
 $("phelp").onclick=()=>{ if(S) showIntro(S.introKey,true); };
 
 const INTRO={
@@ -425,58 +420,93 @@ function showIntro(key,force){
   return true;
 }
 
-function startChunk(id,mode){
+/* ---------- stop in the middle, continue later ----------
+   The running round is saved after every question (P.session). Starting the same round again
+   asks whether to continue where you stopped or start over. */
+function snap(){
+  if(!S||!S.started||S.finished||S.mode===1||!S.queue) return;
+  const q=(S.curDone||!S.cur)?S.queue.slice():[S.cur,...S.queue];
+  if(!q.length) return;
+  P.session={kind:S.type,chunk:S.chunk||null,mode:S.mode||null,cont:S.cont||null,items:S.items.slice(),queue:q,
+    first:{...S.first},misses:S.misses||0,redo:(S.redo||[]).slice(),phase:S.phase||"main",answered:S.answered||0,t:Date.now()};
+  save();
+}
+function dropSession(){ if(P.session){ delete P.session; save(); } }
+function sessionLabel(ss){
+  if(ss.kind==="chunk"&&CH[ss.chunk]) return CH[ss.chunk].title+" · "+MODES[ss.mode].n;
+  if(ss.kind==="exam") return "מבחן "+CONT[ss.cont];
+  return {review:"חזרה יומית",world:"המפה העיוורת",quick:"מבחן עולמי מהיר"}[ss.kind]||"תרגול";
+}
+function maybeResume(kind,match,fresh,resume){
+  const ss=P.session;
+  if(!(ss&&ss.kind===kind&&match(ss)&&ss.queue&&ss.queue.length)) return false;
+  const done=Object.keys(ss.first||{}).length, tot=ss.items.length;
+  sheet(`<div class="big">🔖</div><h2 style="text-align:center">להמשיך מאיפה שעצרת?</h2><p style="text-align:center">${esc(sessionLabel(ss))}<br>עברת ${done} מתוך ${tot}${ss.misses?" · "+ss.misses+(ss.misses===1?" טעות":" טעויות"):""}</p>
+    <button class="btn" id="rs1">להמשיך מאיפה שעצרתי</button><div class="gap"></div><button class="btn sec" id="rs2">להתחיל מההתחלה</button>`);
+  $("rs1").onclick=()=>{ closeSheet(); resume(ss); };
+  $("rs2").onclick=()=>{ closeSheet(); dropSession(); fresh(); };
+  return true;
+}
+function startChunk(id,mode,res){
+  if(res===undefined&&mode>1&&maybeResume("chunk",ss=>ss.chunk===id&&ss.mode===mode,()=>startChunk(id,mode,null),ss=>startChunk(id,mode,ss))) return;
   const c=CH[id];
   S={type:"chunk",chunk:id,mode,items:c.items.slice(),title:c.title,sub:MODES[mode].n+" · שלב "+mode+" מתוך 4",oneShot:false,introKey:(id==="ukB"&&!P.intro.ukB)?"ukB":(id==="s0"?"s0m":"m")+mode,
      frame:id==="s0"?null:()=>boxForItems(c.items)};
-  begin();
+  begin(res);
 }
-function startExam(cont){
+function startExam(cont,res){
+  if(res===undefined&&maybeResume("exam",ss=>ss.cont===cont,()=>startExam(cont,null),ss=>startExam(cont,ss))) return;
   const items=CHUNKS.filter(c=>c.cont===cont&&c.tier==="K").flatMap(c=>c.items);
   S={type:"exam",cont,items,title:"מבחן "+CONT[cont],sub:items.length+" מדינות · בלי רמזים",oneShot:true,modes:[3,4],introKey:"exam",frame:()=>contBox(cont)};
-  begin();
+  begin(res);
 }
-function startReview(){
-  const items=dueList().slice(0,25);
+function startReview(res){
+  if(res===undefined&&maybeResume("review",()=>true,()=>startReview(null),ss=>startReview(ss))) return;
+  const items=res?res.items.filter(id=>ITEMS[id]):dueList().slice(0,25);
   if(!items.length){ toastHome("אין כרגע פריטים לחזרה 🎉"); return; }
   S={type:"review",items,title:"חזרה יומית",sub:items.length+" פריטים",oneShot:true,modes:[3,4],introKey:"review",frame:null,perItemFrame:true};
-  begin();
+  begin(res);
 }
-function startWorld(){
+function startWorld(res){
+  if(res===undefined&&maybeResume("world",()=>true,()=>startWorld(null),ss=>startWorld(ss))) return;
   S={type:"world",items:COUNTRIES.slice(),title:"המפה העיוורת",sub:"197 מדינות",oneShot:true,modes:[3],introKey:"world",frame:()=>lonlatBox([[-25,-36],[65,62]]),persistMarks:true};
-  begin();
+  begin(res);
 }
-function startQuick(){
+function startQuick(res){
+  if(res===undefined&&maybeResume("quick",()=>true,()=>startQuick(null),ss=>startQuick(ss))) return;
   const pool=CHUNKS.filter(c=>c.tier!=="B"&&chunkDone(c.id)).flatMap(c=>c.items);
-  const items=shuffle(pool).slice(0,30);
+  const items=res?res.items.filter(id=>ITEMS[id]):shuffle(pool).slice(0,30);
   S={type:"quick",items,title:"מבחן עולמי מהיר",sub:items.length+" פריטים",oneShot:true,modes:[3,4],introKey:"quick",frame:()=>lonlatBox([[-25,-36],[65,62]])};
-  begin();
+  begin(res);
 }
 const worldBoxLazy="WORLD";
 
-function begin(){
+function begin(res){
   openPlay();
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     clearMarks(); contColors(false);
     if(typeof S.frame==="function") S.frame=S.frame();
     if(S.frame===worldBoxLazy||S.frame===null) S.frame=worldBox();
     S.queue=shuffle(S.items); S.first={}; S.answered=0; S.misses=0; S.redo=[]; S.phase="main"; S.failNow=false; S.total=S.items.length; S.started=true; S.finished=false;
+    if(res){ S.queue=res.queue.filter(id=>ITEMS[id]); S.first={...(res.first||{})}; S.answered=res.answered||Object.keys(S.first).length;
+      S.misses=res.misses||0; S.redo=(res.redo||[]).slice(); S.phase=res.phase||"main"; S.resumed=true; }
     $("ptitle").textContent=S.title; $("psub").textContent=S.sub;
     if(S.type==="chunk"){
       const inF=new Set(S.items);
       if(S.chunk!=="s0") for(const k in FEAT){ if(!inF.has(k)) setMark(k,"dim"); }
     }
+    if(res&&S.persistMarks) for(const k in S.first) setMark(k,S.first[k]?"done":"miss");
     frameTo(S.frame,true);
     showOceanLines(S.chunk==="s0"); showSubs(S.chunk==="ukB");
     if(S.mode===1) exploreSetup(); else askNext();
-    showIntro(S.introKey);
+    if(res) tip("ממשיכים מאיפה שעצרת",1800); else showIntro(S.introKey);
   }));
 }
 function progress(){ $("pbar").style.width=(S.mode===1? (Object.keys(S.seen||{}).length/S.total*100) : (Object.keys(S.first).length/S.total*100))+"%"; }
 
 function resetPanel(keepInput){
   ["chips","opts","links","fb"].forEach(id=>$(id).classList.add("hidden"));
-  if(!keepInput){ $("irow").classList.add("hidden"); if(document.activeElement===$("ans")) $("ans").blur(); }
+  if(!keepInput) recallUI(false);
   $("act").innerHTML=""; $("qsub").textContent=""; $("opts").innerHTML="";
 }
 
@@ -523,7 +553,7 @@ function askNext(){
     tip("סבב תיקון: עוד פעם על "+(S.redo.length===1?"הטעות":"2 הטעויות"),2600);
   }
   if(!S.queue.length) return finish();
-  S.cur=S.queue.shift(); S.qmode=curMode(); S.locked=false; S.hinted=false; S.tries=0;
+  S.cur=S.queue.shift(); S.qmode=curMode(); S.locked=false; S.hinted=false; S.tries=0; S.curDone=false;
   resetPanel(S.qmode===4); if(S.phase!=="redo") hideTip();
   if(S.phase==="redo") $("qsub").textContent="סבב תיקון – מה שטעיתם בו";
   // clear transient marks
@@ -539,6 +569,7 @@ function askNext(){
   if(S.qmode===2) askIdentify(it);
   else if(S.qmode===3) askLocate(it);
   else askRecall(it);
+  snap();
 }
 // Magnifier: tiny countries (Vatican, Monaco…) are shown with their real borders in a round
 // inset, while the main map keeps its context. Paths are reused from the main map.
@@ -594,31 +625,53 @@ function askLocate(it){
   $("qsub").textContent=it.kind==="ocean"?"נגיעה במים, בתוך הקווים של האוקיינוס":it.kind==="cont"?"נגיעה בכל מקום ביבשת":(S.type==="world"||S.type==="quick"?"אפשר להגדיל ולהזיז את המפה":"");
   if(S.type==="world"||S.type==="quick"||S.type==="review"||S.type==="exam") $("act").innerHTML=`<div class="links"><button id="skip">לא יודע/ת – דלג</button></div>`, $("skip").onclick=()=>{ if(S.locked)return; S.locked=true; revealLocate(it,null); };
 }
+/* ---------- built-in keyboard (recall mode) ----------
+   The system keyboard is never used here: it covered half the screen and jumped around.
+   This one has a fixed height, sits inside the panel, and stays put between questions. */
+const KROWS=[["ק","ר","א","ט","ו","ן","ם","פ"],["ש","ד","ג","כ","ע","י","ח","ל","ך","ף"],["ז","ס","ב","ה","נ","מ","צ","ת","ץ"]];
+let typed="", replaceOnType=false;
+(function buildKbd(){
+  let h=KROWS.map(r=>`<div class="kr">${r.map(c=>`<button data-k="${c}">${c}</button>`).join("")}</div>`).join("");
+  h+=`<div class="kr"><button class="mid" id="idk">לא יודע/ת</button><button class="mid" id="hint">רמז</button><button class="wide" data-k=" ">רווח</button><button class="mid" data-k="BS" aria-label="מחיקה">⌫</button></div>`;
+  $("kbd").innerHTML=h;
+  $("kbd").addEventListener("pointerdown",e=>{ const b=e.target.closest("button[data-k]"); if(!b) return; e.preventDefault(); b.classList.add("down"); setTimeout(()=>b.classList.remove("down"),120); keyIn(b.dataset.k); });
+})();
+function showTyped(){ const a=$("ans"); a.textContent=typed; a.classList.toggle("sel",replaceOnType&&!!typed); }
+function keyIn(k){
+  if(!S||S.qmode!==4) return;
+  if(S.locked){ if(k==="ENTER"&&$("cont")) advance(); return; }
+  if(k==="ENTER") return submitRecall();
+  if(k==="BS"){ typed=replaceOnType?"":typed.slice(0,-1); replaceOnType=false; }
+  else { if(replaceOnType){ typed=""; replaceOnType=false; } if(typed.length<30&&!(k===" "&&(!typed||typed.endsWith(" ")))) typed+=k; }
+  showTyped();
+}
+function recallUI(on){ $("irow").classList.toggle("hidden",!on); $("kbd").classList.toggle("hidden",!on); $("panel").classList.toggle("rc",on); }
+// physical keyboard (computer) works too
+document.addEventListener("keydown",e=>{
+  if(!S||S.qmode!==4||$("play").classList.contains("hidden")||!$("modal").classList.contains("hidden")) return;
+  if(e.key==="Enter"){ e.preventDefault(); keyIn("ENTER"); }
+  else if(e.key==="Backspace"){ e.preventDefault(); keyIn("BS"); }
+  else if(/^[\u05D0-\u05EA ]$/.test(e.key)){ e.preventDefault(); keyIn(e.key); }
+});
 function askRecall(it){
-  $("q").textContent=markedQ(it)+" הקלידו את השם";
-  $("irow").classList.remove("hidden"); const inp=$("ans"); inp.value=""; inp.disabled=false;
-  if(document.activeElement!==inp) inp.placeholder="געו כאן כדי להקליד…"; else inp.placeholder="הקלידו את השם…";
-  $("links").classList.remove("hidden"); $("hint").classList.toggle("hidden",!!S.oneShot);
+  $("q").textContent=markedQ(it);
+  typed=""; replaceOnType=false; showTyped(); recallUI(true);
+  $("hint").classList.toggle("hidden",!!S.oneShot);
 }
 function submitRecall(){
   if(!S||S.locked||S.qmode!==4) return;
-  const v=$("ans").value; if(!nrm(v)) return;
+  const v=typed; if(!nrm(v)) return;
   const r=matchName(v,S.cur);
   S.locked=true;
   const it=ITEMS[S.cur];
   if(r.ok){ if(S.cur&&isGeo(ITEMS[S.cur])) setMark(S.cur,"ok"); answer(true, r.exact?null:"✓ "+it.he); }
   else answer(false,"התשובה: "+it.he+(r.other?" (כתבתם "+ITEMS[r.other].he+")":""),
-    {what:r.other?"כתבתם "+ITEMS[r.other].he+".":"", revText:"התשובה: <b>"+it.he+"</b> – הקלידו אותה.", after:()=>{ if(document.activeElement===$("ans")) try{$("ans").select();}catch(e){} }});
+    {what:r.other?"כתבתם "+ITEMS[r.other].he+".":"", revText:"התשובה: <b>"+it.he+"</b> – הקלידו אותה.", after:()=>{ replaceOnType=true; showTyped(); }});
 }
 $("check").onclick=submitRecall;
-$("ans").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(S&&S.locked){ if($("cont")) advance(); } else submitRecall(); } });
-$("ans").addEventListener("focus",()=>{ $("ans").placeholder="הקלידו את השם…"; $("play").classList.add("kb"); });
-$("ans").addEventListener("blur",()=>{ $("play").classList.remove("kb"); });
-// buttons near the input must not steal focus, or the keyboard closes and reopens
-["check","hint","idk"].forEach(id=>$(id).addEventListener("pointerdown",e=>{ if(document.activeElement===$("ans")) e.preventDefault(); }));
 $("hint").onclick=()=>{ if(!S||S.locked) return; S.hinted=true; const he=ITEMS[S.cur].he; tip("מתחיל ב: "+he[0]+(he.length>6?" · "+he.length+" תווים":""),2500); };
 $("idk").onclick=()=>{ if(!S||S.locked) return; S.locked=true; const he=ITEMS[S.cur].he;
-  answer(false,"התשובה: "+he,{force:true,revText:"התשובה: <b>"+he+"</b> – הקלידו אותה.",after:()=>{ $("ans").value=""; }}); };
+  answer(false,"התשובה: "+he,{force:true,revText:"התשובה: <b>"+he+"</b> – הקלידו אותה.",after:()=>{ typed=""; replaceOnType=false; showTyped(); }}); };
 
 function lev(a,b){
   if(a===b) return 0; const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
@@ -723,11 +776,11 @@ function answer(ok,msg,ctx){
     const note = S.tries===1 ? (S.phase==="redo"?"<br><small style='font-weight:500'>תחזור שוב בסוף.</small>":"<br><small style='font-weight:500'>תחזור גם בסוף הסבב · טעות "+S.misses+" מתוך 3</small>") : "";
     fb.innerHTML=((ctx&&ctx.what)?ctx.what+" ":"")+(rev?(ctx&&ctx.revText||""):"<b>נסו שוב.</b>")+note;
     $("act").innerHTML=""; progress();
-    if(S.qmode===4) $("links").classList.remove("hidden");
     S.locked=false; if(ctx&&ctx.after) ctx.after();
-    return;
+    snap(); return;
   }
   if(!ok && S.failNow && ctx && ctx.reveal) ctx.reveal();
+  S.curDone = ok || !!S.oneShot; snap();
   if(S.type==="world" && !counted){ S.missed=(S.missed||[]); S.missed.push(id); }
   progress();
   const fb=$("fb"); fb.classList.remove("hidden");
@@ -741,7 +794,6 @@ function answer(ok,msg,ctx){
     if(S.failNow) fb.innerHTML+=`<br><b>זו הטעות השלישית – הסבב יתחיל מחדש.</b>`;
     else if(S.type==="chunk"&&S.mode>1) fb.innerHTML+=`<br><small style="font-weight:500">${S.phase==="redo"?"תחזור שוב בסוף.":"נחזור עליה בסוף הסבב · טעות "+S.misses+" מתוך 3"}</small>`;
     $("act").innerHTML=`<button class="btn navy" id="cont">המשך</button>`; $("cont").onclick=advance;
-    $("cont").addEventListener("pointerdown",e=>{ if(document.activeElement===$("ans")) e.preventDefault(); });
   }
 }
 function advance(){
@@ -751,7 +803,7 @@ function advance(){
   askNext();
 }
 function finish(){
-  S.finished=true; markDay();
+  S.finished=true; markDay(); if(P.session&&P.session.kind===S.type) delete P.session;
   const total=S.total; const correct=Object.values(S.first).filter(Boolean).length;
   const wrongIds=Object.keys(S.first).filter(k=>!S.first[k]);
   const pct=S.mode===1?100:Math.round(correct/total*100);
@@ -839,6 +891,8 @@ function renderHome(){
   const standalone=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
   if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
     h+=`<div class="review" style="background:#eaf3fb;border-color:#bcd6ee"><span style="font-size:24px">📲</span><span class="t"><b>למסך מלא באייפון</b><br>${other?"פתחו את הקישור ב-<b>Safari</b> (לא בכרום), ואז: ":""}כפתור השיתוף ⬆️ ← <b>הוספה למסך הבית</b>, ופותחים רק מהאייקון.</span></div>`; }
+  if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
+    h+=`<div class="review" style="background:#fff4ec;border-color:#ffc9a8"><span style="font-size:24px">🔖</span><span class="t"><b>עצרת באמצע</b><br>${esc(sessionLabel(ss))} · ${done}/${ss.items.length}</span><button id="goresume" style="background:var(--accent);color:#fff">להמשיך</button></div>`; }
   if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
   // phase 0
   h+=`<div class="phase"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}</div></div>`;
@@ -873,7 +927,10 @@ function renderHome(){
   $("home").innerHTML=h;
   updFoot();
   $("gonext").onclick=()=>go(ns);
-  if($("gorev")) $("gorev").onclick=startReview;
+  if($("gorev")) $("gorev").onclick=()=>startReview();
+  if($("goresume")) $("goresume").onclick=()=>{ const ss=P.session;
+    if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
+    else if(ss.kind==="review") startReview(ss); else if(ss.kind==="world") startWorld(ss); else startQuick(ss); };
   $("settings").onclick=settings;
   $("home").querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
   $("home").querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });

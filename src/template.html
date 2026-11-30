@@ -107,10 +107,9 @@ input{font:inherit}
 #magbox{position:absolute;right:10px;bottom:10px;width:146px;pointer-events:none;text-align:center}
 #mag{display:block;width:140px;height:140px;border-radius:50%;background:var(--ocean);border:3px solid var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden}
 #magbox span{display:inline-block;margin-top:4px;font-size:11.5px;background:rgba(255,255,255,.9);color:var(--navy);border-radius:10px;padding:1px 8px;font-weight:600}
-#play.kb #magbox{transform:scale(.75);transform-origin:bottom right}
 .mapbtns{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;gap:8px}
 .mapbtns button{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:18px;font-weight:700;color:var(--navy)}
-#panel{flex:none;background:#fff;border-radius:20px 20px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(0,0,0,.10);max-height:52%;overflow-y:auto}
+#panel{flex:none;background:#fff;border-radius:20px 20px 0 0;padding:12px 10px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(0,0,0,.10);max-height:60%;overflow-y:auto}
 #q{font-size:19px;font-weight:700;text-align:center;margin:0 0 4px;line-height:1.35}
 #qsub{font-size:13.5px;color:var(--muted);text-align:center;margin:0 0 10px;line-height:1.45}
 #opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -120,9 +119,28 @@ input{font:inherit}
 #opts button.rev{box-shadow:0 0 0 3px var(--ok) inset;background:#e3f5e8}
 #opts button:disabled{opacity:.55}
 .irow{display:flex;gap:8px}
-.irow input{flex:1;min-width:0;padding:12px 14px;border-radius:12px;border:2px solid var(--line);font-size:17px;direction:rtl;outline:none}
-.irow input:focus{border-color:var(--navy)}
+.ansbox{flex:1;min-width:0;min-height:46px;padding:10px 14px;border-radius:12px;border:2px solid var(--navy);font-size:19px;font-weight:600;direction:rtl;white-space:pre;overflow:hidden;display:flex;align-items:center}
+.ansbox:empty::before{content:"הקלידו במקלדת למטה…";color:#9aa3ad;font-weight:400;font-size:16px}
+.ansbox.sel{background:#e8f0fb}
+.ansbox::after{content:"";width:2px;height:22px;background:var(--navy);margin-inline-start:2px;animation:blink 1s steps(1) infinite}
+.ansbox:empty::after{display:none}
+@keyframes blink{50%{opacity:0}}
 .irow button{padding:0 18px;border-radius:12px;background:var(--navy);color:#fff;font-weight:700}
+/* built-in Hebrew keyboard: fixed size, never covers the map, no system keyboard at all */
+#kbd{direction:ltr;margin-top:8px;display:flex;flex-direction:column;gap:5px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#kbd .kr{display:flex;gap:4px;justify-content:center}
+#kbd button{flex:1 1 0;max-width:42px;height:42px;border-radius:8px;background:#eef1f4;font-size:19px;font-weight:600;color:var(--ink);box-shadow:0 1px 0 #cfd5dc}
+#kbd button:active,#kbd button.down{background:#cdd6e0}
+#kbd .wide{max-width:none;flex:3 1 0;font-size:15px}
+#kbd .mid{max-width:none;flex:1.6 1 0;font-size:14px;font-weight:600;color:var(--navy)}
+#kbd .mid.hidden{display:none}
+#panel{display:flex;flex-direction:column}
+#panel.rc #q{order:1;font-size:17px;margin-bottom:6px}
+#panel.rc #qsub{order:2;margin-bottom:6px}
+#panel.rc #irow{order:3}
+#panel.rc #fb{order:4;margin-top:6px;padding:7px 10px;font-size:14.5px}
+#panel.rc #kbd{order:5}
+#panel.rc #act{order:6}
 .links{display:flex;justify-content:center;gap:18px;margin-top:10px}
 .links button{color:var(--muted);font-size:14px;text-decoration:underline;text-underline-offset:3px}
 #fb{margin-top:10px;padding:10px 12px;border-radius:12px;font-weight:600;text-align:center;font-size:15.5px;line-height:1.4}
@@ -134,14 +152,6 @@ input{font:inherit}
 #chips button.seen{background:#fff0c2}
 #chips button.seen::before{content:"✓ ";color:var(--ok);font-weight:700}
 #act{margin-top:10px}
-/* while typing: compact panel so the map keeps as much room as possible */
-#play.kb #qsub,#play.kb #magbox{position:absolute;right:10px;bottom:10px;width:146px;pointer-events:none;text-align:center}
-#mag{display:block;width:140px;height:140px;border-radius:50%;background:var(--ocean);border:3px solid var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden}
-#magbox span{display:inline-block;margin-top:4px;font-size:11.5px;background:rgba(255,255,255,.9);color:var(--navy);border-radius:10px;padding:1px 8px;font-weight:600}
-#play.kb #magbox{transform:scale(.75);transform-origin:bottom right}
-.mapbtns{display:none}
-#play.kb #panel{padding-top:10px}
-#play.kb #q{font-size:16px;margin-bottom:8px}
 
 /* ---------- modal ---------- */
 .modal{position:fixed;inset:0;background:rgba(10,25,40,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50;padding:0}
@@ -191,8 +201,9 @@ textarea{width:100%;min-height:90px;border-radius:12px;border:2px solid var(--li
     <div id="qsub"></div>
     <div id="chips" class="hidden"></div>
     <div id="opts" class="hidden"></div>
-    <div id="irow" class="irow hidden"><input id="ans" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="הקלידו את השם…"><button id="check">בדיקה</button></div>
-    <div id="links" class="links hidden"><button id="hint">רמז</button><button id="idk">לא יודע/ת</button></div>
+    <div id="irow" class="irow hidden"><div id="ans" class="ansbox"></div><button id="check">בדיקה</button></div>
+    <div id="kbd" class="hidden"></div>
+    <div id="links" class="links hidden"></div>
     <div id="fb" class="hidden"></div>
     <div id="act"></div>
   </div>
