@@ -388,10 +388,10 @@ function boxForItems(ids){
   return unionBox(ids.map(id=>FEAT[id].frame));
 }
 function contBox(cont){ return cont&&CFRAME[cont]?lonlatBox(CFRAME[cont]):worldBox(); }
-function inView(p){ const x=curT.applyX(p[0]), y=curT.applyY(p[1]); return x>20&&x<W-20&&y>20&&y<H-20; }
+function inView(p,m){ const x=curT.applyX(p[0]), y=curT.applyY(p[1]); const mx=m?W*m:20, my=m?H*m:20; return x>mx&&x<W-mx&&y>my&&y<H-my; }
 // Bring a feature into view by PANNING only – the zoom level the person chose is never changed.
-function ensureVisible(key,instant){
-  const F=FEAT[key]; if(!F||!F.c||inView(F.c)) return;
+function ensureVisible(key,instant,margin){
+  const F=FEAT[key]; if(!F||!F.c||inView(F.c,margin)) return;
   const t=d3.zoomIdentity.translate(W/2-curT.k*F.c[0],H/2-curT.k*F.c[1]).scale(curT.k);
   if(instant) svg.call(zoom.transform,t); else svg.transition().duration(450).call(zoom.transform,t);
 }
@@ -598,6 +598,8 @@ function begin(res){
     frameTo(S.frame,true);
     showOceanLines(S.chunk==="s0"); showSubs(S.chunk==="ukB"); showSeas(S.chunk==="seaB");
     if(S.mode===1) exploreSetup(); else askNext();
+    // the panel (keyboard, options) is in place now: frame again for the real map height
+    requestAnimationFrame(()=>{ if(syncH()&&!S.perItemFrame){ frameTo(S.frame,true); if(S.cur&&ITEMS[S.cur]&&isGeo(ITEMS[S.cur])&&(S.qmode===2||S.qmode===4)) ensureVisible(S.cur,true); } });
     if(res) tip("ממשיכים מאיפה שעצרת",1800); else if(S.introKey) showIntro(S.introKey);
   }));
 }
@@ -677,6 +679,8 @@ function exploreShow(id,fromChip){
 /* ---------- question flow ---------- */
 const retryMode=()=>S&&!S.oneShot&&((S.type==="chunk"&&S.mode>1)||S.type==="weak");
 function baseMark(k){ return (S&&S.type==="chunk"&&S.chunk!=="s0"&&!S.items.includes(k))?"dim":null; }
+// the map area shrinks when the keyboard panel opens – keep H (used for framing) true to the screen
+function syncH(){ const b=$("mapbox").getBoundingClientRect(); if(G&&b.height>0&&Math.abs(b.height-H)>4){ const old=H; H=b.height; svg.call(zoom.transform,d3.zoomIdentity.translate(curT.x,curT.y+(H-old)/2).scale(curT.k)); return true; } return false; }
 function curMode(){ return S.modes? S.modes[Math.random()*S.modes.length|0] : S.mode; }
 function askNext(){
   if(!S.queue.length && (S.type==="chunk"||S.type==="weak") && S.phase==="main" && S.redo.length){
@@ -691,7 +695,8 @@ function askNext(){
   for(const k in marks){ const c=marks[k]; if(c==="hl"||c==="ok"||c==="bad") setMark(k, S.type==="chunk"&&S.chunk!=="s0"&&!S.items.includes(k)?"dim":null); }
   rings=[]; drawFx(); clearOceans(); clearSeas();
   hideMag();
-  if(S.perItemFrame){ const it=ITEMS[S.cur]; frameTo(it.kind==="sub"?boxForItems(CH.ukB.items):isGeo(it)?contBox(it.cont):worldBox()); }
+  const itemFrame=()=>{ const it=ITEMS[S.cur]; return it.kind==="sub"?boxForItems(CH.ukB.items):isGeo(it)?contBox(it.cont):worldBox(); };
+  if(S.perItemFrame) frameTo(itemFrame());
   progress();
   const it=ITEMS[S.cur];
   showOceanLines(S.chunk==="s0"||it.kind==="ocean");
@@ -700,6 +705,9 @@ function askNext(){
   if(S.qmode===2) askIdentify(it);
   else if(S.qmode===3) askLocate(it);
   else askRecall(it);
+  requestAnimationFrame(()=>{ if(!S) return; const ch=syncH();
+    if(ch&&S.perItemFrame) frameTo(itemFrame());
+    if(isGeo(it)&&(S.qmode===2||S.qmode===4)) setTimeout(()=>{ if(S&&S.cur===it.id) ensureVisible(it.id,false,.22); }, S.perItemFrame?700:0); });
   snap();
 }
 // Magnifier: tiny countries (Vatican, Monaco…) are shown with their real borders in a round
@@ -771,7 +779,7 @@ let typed="", replaceOnType=false;
 function showTyped(){ const a=$("ans"); a.textContent=typed; a.classList.toggle("sel",replaceOnType&&!!typed); }
 function keyIn(k){
   if(!S||S.qmode!==4) return;
-  if(S.locked){ if(k==="ENTER"&&$("cont")) advance(); return; }
+  if(S.locked){ if(k==="ENTER"&&$("cont")) advance(); else nudgeCont(); return; }
   if(k==="ENTER") return submitRecall();
   if(k==="BS"){ typed=replaceOnType?"":typed.slice(0,-1); replaceOnType=false; }
   else { if(replaceOnType){ typed=""; replaceOnType=false; } if(typed.length<30&&!(k===" "&&(!typed||typed.endsWith(" ")))) typed+=k; }
@@ -787,10 +795,13 @@ document.addEventListener("keydown",e=>{
 });
 function askRecall(it){
   $("q").textContent=markedQ(it);
-  typed=""; replaceOnType=false; showTyped(); recallUI(true);
+  typed=""; replaceOnType=false; showTyped(); recallUI(true); $("check").textContent="בדיקה";
   $("hint").classList.toggle("hidden",!!S.oneShot);
 }
+// a tap while the round waits for "המשך" points at the button instead of silently doing nothing
+function nudgeCont(){ const c=$("cont"); if(!c) return false; try{ c.scrollIntoView({block:"nearest",behavior:"smooth"}); }catch(e){} tip("לוחצים \"המשך\" כדי לעבור לשאלה הבאה",1600); c.animate&&c.animate([{transform:"scale(1)"},{transform:"scale(1.04)"},{transform:"scale(1)"}],{duration:350}); return true; }
 function submitRecall(){
+  if(S&&S.locked&&$("cont")){ advance(); return; }
   if(!S||S.locked||S.qmode!==4) return;
   const v=typed; if(!nrm(v)) return;
   const r=matchName(v,S.cur);
@@ -842,6 +853,7 @@ function onFeat(k,ev){
     if(S.chunk==="seaB"){ tip(featName(k)+" <small>(יבשה)</small>",1200); return; }
     tip(featName(k)+(F.type==="country"?" <small>(לא בחבילה הזו)</small>":""),1600); return;
   }
+  if(S.locked&&nudgeCont()) return;
   if(S.locked||S.qmode!==3){ tip(featName(k),1300); return; }
   const it=ITEMS[S.cur];
   if(it.kind==="ocean"||it.kind==="sea"){ tip("זו יבשה – מחפשים "+(it.kind==="sea"?"ים":"אוקיינוס")+", געו במים",1600); return; }
@@ -887,6 +899,7 @@ function onWater(ev){
   if(seasOn){
     const sk=seaAt(ll[0],ll[1]);
     if(S.mode===1){ if(sk) exploreShow("S:"+sk); else tip((o?OCEANS[o].he:"ים")+" <small>(לא אחד מהימים בחבילה)</small>",1500); return; }
+    if(S.locked&&nudgeCont()) return;
     if(S.locked||S.qmode!==3) return;
     const it=ITEMS[S.cur]; if(it.kind!=="sea"){ tip("זה ים 🌊 – נסו שוב",1200); return; }
     if(!sk){ tip("זה "+(o?OCEANS[o].he:"מחוץ לימים")+" – לא אחד מהימים. נסו שוב",1700); return; }
@@ -900,6 +913,7 @@ function onWater(ev){
   }
   if(!o){ tip("הים הכספי – ים סגור, לא אוקיינוס",1600); return; }
   if(S.mode===1){ if(S.chunk==="s0") exploreShow("O:"+o); else tip(OCEANS[o].he,1200); return; }
+  if(S.locked&&nudgeCont()) return;
   if(S.locked||S.qmode!==3){ return; }
   const it=ITEMS[S.cur];
   if(it.kind!=="ocean"){ tip("זה ים 🌊 – נסו שוב",1200); return; }
@@ -950,6 +964,8 @@ function answer(ok,msg,ctx){
     if(S.failNow) fb.innerHTML+=`<br><b>זו הטעות השלישית – הסבב יתחיל מחדש.</b>`;
     else if((S.type==="chunk"&&S.mode>1)||S.type==="weak") fb.innerHTML+=`<br><small style="font-weight:500">${S.phase==="redo"?"תחזור שוב בסוף.":"נחזור עליה בסוף הסבב · טעות "+S.misses+" מתוך 3"}</small>`;
     $("act").innerHTML=`<button class="btn navy" id="cont">המשך</button>`; $("cont").onclick=advance;
+    if(S.qmode===4) $("check").textContent="המשך";
+    try{ $("cont").scrollIntoView({block:"nearest"}); }catch(e){}
   }
 }
 function advance(){
