@@ -386,15 +386,40 @@ function featName(k){
 let S=null;
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;};
 
+/* ---------- phone "back" button & ✕: always ask, always save ----------
+   Entering a round adds a #play history entry, so the phone's back button lands here
+   instead of closing the app. */
+let hashSkip=false;
 function openPlay(){
+  try{ if(location.hash!=="#play") location.hash="play"; }catch(e){}
   $("home").classList.add("hidden"); $("play").classList.remove("hidden");
   requestAnimationFrame(()=>{ const box=$("mapbox").getBoundingClientRect(); if(Math.abs(box.width-W)>2||Math.abs(box.height-H)>2||!G) render(); });
 }
 function closePlay(){
+  try{ if(location.hash==="#play"){ hashSkip=true; history.back(); } }catch(e){}
   S=null; showOceanLines(false); showSubs(false); clearMarks(); contColors(false); hideTip();
   $("play").classList.add("hidden"); $("home").classList.remove("hidden"); renderHome();
 }
-$("quit").onclick=()=>{ snap(); closePlay(); };
+function askExit(){
+  if(!S||S.finished){ closePlay(); return; }
+  snap();
+  const saving=S.mode!==1&&S.answered>0;
+  sheet(`<h2>לצאת מהתרגול?</h2><p>${saving?"ההתקדמות נשמרה. בפעם הבאה תוכל/י <b>להמשיך מאיפה שעצרת</b> – מהמסך הראשי או כשנכנסים שוב לאותו תרגול.":"עוד לא עניתם על שאלות בסבב הזה."}</p>
+    <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת${saving?" (נשמר)":""}</button>`);
+  $("ex1").onclick=closeSheet; $("ex2").onclick=()=>{ closeSheet(); snap(); closePlay(); };
+}
+$("quit").onclick=askExit;
+window.addEventListener("hashchange",()=>{
+  if(hashSkip){ hashSkip=false; return; }
+  if($("play").classList.contains("hidden")||location.hash==="#play") return;
+  // back button pressed during a round: stay, and ask
+  try{ location.hash="play"; }catch(e){}
+  if(!$("modal").classList.contains("hidden")&&!$("modal").dataset.sticky){ const ex=$("ex1"); closeSheet(); if(ex) return; if(S&&S.finished){ closePlay(); return; } return; }
+  askExit();
+});
+// app sent to background / closed: make sure the round is saved
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") snap(); });
+window.addEventListener("pagehide",()=>snap());
 $("phelp").onclick=()=>{ if(S) showIntro(S.introKey,true); };
 
 const INTRO={
@@ -1002,7 +1027,8 @@ if(VV){ VV.addEventListener("resize",fitVV); VV.addEventListener("scroll",fitVV)
 let rz=null;
 window.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(!$("play").classList.contains("hidden")){ const b=$("mapbox").getBoundingClientRect(); if(Math.abs(b.width-W)>40){ render(); if(curFrame) frameTo(curFrame,true);} } },250); });
 
+try{ if(location.hash==="#play") history.replaceState(null,"",location.pathname+location.search); }catch(e){}
 renderHome();
 cloudInit();
-window.__app={P,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,get S(){return S;},nextStep};
+window.__app={P,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,startQuick,startReview,get S(){return S;},nextStep};
 })();
