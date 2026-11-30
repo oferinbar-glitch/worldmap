@@ -985,7 +985,7 @@ function finish(){
     const grid=S.items.map(id=>S.first[id]?"🟩":"🟥").join("");
     P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid}; save(); pairPush(true).then(pairPull);
     const mt=P.mate&&P.mate.daily&&P.mate.daily[S.dayKey];
-    html=`<div class="big">${correct>=9?"🏆":correct>=7?"🎉":"🗺️"}</div><p class="score">${correct}/10</p><p style="text-align:center;font-size:26px;letter-spacing:2px">${grid}</p><p style="text-align:center">${mt?esc(partnerName())+" היום: <b>"+mt.score+"/10</b> "+esc(mt.grid)+"<br>":""}אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
+    html=`<div class="big">${correct>=9?"🏆":correct>=7?"🎉":"🗺️"}</div><p class="score">${correct}/10</p>${tilesHTML(grid,false,true)}${mt?`<p style="text-align:center;margin-bottom:4px;color:var(--mate);font-weight:600">${esc(partnerName())}: ${mt.score}/10</p>${tilesHTML(mt.grid,false,true)}`:""}<p style="text-align:center">אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
   } else if(S.type==="world"){
     pass=pct>=90; const prev=P.exams.world||{}; P.exams.world={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
     html=`<div class="big">${pass?"🌍":"🗺️"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${pass?"אתם קוראים מפה עיוורת!":"כמעט שם"}</h2><p>${correct} מתוך ${total} מדינות. ${pass?"הישג אמיתי.":"הטעויות נכנסו לחזרה היומית."} סגרו את החלון כדי לראות את המפה הצבועה.</p>${mistakes}`;
@@ -997,7 +997,7 @@ function finish(){
                 S.type==="chunk"&&pass&&S.mode<4 ? `<button class="btn" id="r3">המשך ל${MODES[S.mode+1].n} ←</button><div class="gap"></div>` :
                 S.type==="exam"&&!pass ? `<button class="btn sec" id="r2">לנסות שוב עכשיו</button><div class="gap"></div>` : "";
   const extra = S.type==="world" ? `<button class="btn sec" id="r4">להסתכל על המפה</button><div class="gap"></div>` : "";
-  sheet(html+again+extra+`<button class="btn ${again?"sec":""}" id="r1">חזרה למסלול</button>`);
+  sheet(html+again+extra+`<button class="btn ${again||S.type==="daily"?"sec":""}" id="r1">חזרה למסלול</button>`);
   const sv={...S};
   $("r1").onclick=()=>{closeSheet();closePlay();};
   if($("r2")) $("r2").onclick=()=>{closeSheet(); sv.type==="chunk"?startChunk(sv.chunk,sv.mode):startExam(sv.cont);};
@@ -1036,7 +1036,65 @@ function go(step){
   else startQuick();
 }
 
-function row(cls,ic,name,small,right,attrs){ return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
+/* ---------- line icons (replace emoji in the interface) ---------- */
+const SV=(p,f)=>`<svg viewBox="0 0 24 24" fill="${f?"currentColor":"none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const IC={
+  cal:SV('<rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 14l2.5 2.5 5-5"/>'),
+  users:SV('<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.6c2.4.2 4 1.7 4.5 4.4"/>'),
+  target:SV('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+  mark:SV('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'),
+  repeat:SV('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 3.5v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20.5v-5h5"/>'),
+  phone:SV('<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>'),
+  gear:SV('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/><circle cx="12" cy="12" r="7"/>'),
+  check:SV('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  play:SV('<path d="M8 5.5v13l10-6.5z"/>',1),
+  lock:SV('<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'),
+  flag:SV('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  star:SV('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>'),
+  globe:SV('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17"/>'),
+  bolt:SV('<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>'),
+  chev:SV('<path d="M15 5l-7 7 7 7"/>')
+};
+const ICON_OF={"✓":IC.check,"▶":IC.play,"🔒":IC.lock,"🎓":IC.flag,"⭐":IC.star,"🌍":IC.globe,"⚡":IC.bolt};
+const GLOBE=`<svg class="globe" viewBox="0 0 200 200" fill="none" stroke="#fff" stroke-width="1.4"><circle cx="100" cy="100" r="92"/><ellipse cx="100" cy="100" rx="30" ry="92"/><ellipse cx="100" cy="100" rx="62" ry="92"/><path d="M100 8v184"/><ellipse cx="100" cy="100" rx="92" ry="30"/><path d="M8 100h184M20 55h160M20 145h160"/></svg>`;
+function tilesHTML(grid,locked,big){
+  const arr=grid?[...grid].filter(c=>c==="🟩"||c==="🟥"):[];
+  let h=`<div class="tiles${locked?" locked":""}${big?" big":""}">`;
+  for(let i=0;i<10;i++){ const c=arr[i]; h+=`<i class="${c==="🟩"?"g":c==="🟥"?"r":""}"></i>`; }
+  return h+"</div>";
+}
+/* Daily challenge + pair: one "arena" card – both lanes of tiles side by side, then head-to-head and progress */
+function arenaCard(){
+  if(!chunkDone("s0")) return "";
+  const dk=dayKey(), mine=P.daily&&P.daily[dk], pn=esc(partnerName());
+  const paired=!!(window.PWA&&P.pair), m=paired?P.mate:null;
+  const [,mo,d]=dk.split("-");
+  let h=`<div class="arena"><div class="arena-h"><span class="ico">${IC.cal}</span><h3>האתגר היומי</h3><span class="datechip">${+d}.${+mo}</span></div>
+    <p class="arena-sub">10 מדינות מאירופה, זהות לך ול${pn}</p>
+    <div class="lane me"><span class="who">אני</span>${tilesHTML(mine&&mine.grid)}<span class="sc">${mine?mine.score+"<small>/10</small>":"<span class='wait'>עוד לא</span>"}</span></div>`;
+  if(m){ const th=m.daily&&m.daily[dk];
+    h+=`<div class="lane mate"><span class="who">${pn}</span>${th&&mine?tilesHTML(th.grid):tilesHTML(null,!!th)}<span class="sc">${th&&mine?th.score+"<small>/10</small>":th?"<span class='wait'>שיחק/ה ✓</span>":"<span class='wait'>עוד לא</span>"}</span></div>`;
+    if(th&&!mine) h+=`<p class="arena-sub" style="margin:2px 16px 0">התוצאה של ${pn} תיחשף אחרי שתשחק/י</p>`;
+  }
+  h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
+  if(m){
+    let me=0,them=0,tie=0;
+    for(const dd in (P.daily||{})){ const t=m.daily&&m.daily[dd]; if(!t) continue; const a=P.daily[dd].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+    const tot=me+them+tie;
+    h+=`<div class="sect"><h4>ראש בראש</h4>`+(tot?`<div class="h2h"><span class="n me">${me}</span><div class="split"><i class="me" style="width:${me/tot*100}%"></i><i class="tie" style="width:${tie/tot*100}%"></i><i class="mate" style="width:${them/tot*100}%"></i></div><span class="n mate">${them}</span></div>
+      <div class="h2h-l"><span>אני</span><span>${tie?"תיקו "+tie:""}</span><span>${pn}</span></div>`:`<p class="arena-sub" style="margin:0">עוד אין יום ששניכם שיחקתם. שחקו שניכם היום – והספירה מתחילה.</p>`)+`</div>`;
+    const pr=(cls,who,l,k)=>`<div class="prog ${cls}"><span class="who">${who}</span><div class="pbar2"><i style="width:${Math.max(2,l/TOTAL*100)}%"></i></div><span class="v"><b>${l}</b>/${TOTAL} · ${k} בעל פה</span></div>`;
+    h+=`<div class="sect"><h4>התקדמות</h4>${pr("me","אני",learnedCountries(),longTerm())}${pr("mate",pn,m.learned||0,m.longTerm||0)}</div>
+      <div class="foot2">${pn} עודכן/ה ${agoText(m.updated)}${m.stage?" · עכשיו ב: "+esc(m.stage):""}${m.streak?" · "+m.streak+" ימים ברצף":""}</div>`;
+  } else if(paired){
+    h+=`<div class="pairinvite"><span class="ico">${IC.users}</span><span>${P.pairErr?esc(P.pairErr)+". ":""}מחכה ש<b>${pn}</b> יתחבר/תתחבר עם הקוד <b style="color:var(--ink)">${esc(P.pair)}</b></span></div>`;
+  } else if(window.PWA){
+    h+=`<button class="pairinvite" id="gopair"><span class="ico">${IC.users}</span><span>לראות כאן גם את התוצאות של <b>${pn}</b></span><span class="ico" style="background:none;color:var(--muted);width:18px">${IC.chev}</span></button>`;
+  }
+  return h+`</div>`;
+}
+function note(icon,color,title,text,btn){ return `<div class="note"><span class="ico" style="background:${color}">${icon}</span><span class="t"><b>${title}</b>${text}</span>${btn||""}</div>`; }
+function row(cls,ic,name,small,right,attrs){ ic=ICON_OF[ic]||ic; return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
 function dots(id){ const lv=chunkLevel(id); return `<span class="dots">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span>`; }
 function chunkRow(c){
   const done=chunkDone(c.id), av=chunkAvail(c.id);
@@ -1047,22 +1105,22 @@ function renderHome(){
   if(!P.name){ onboarding(); }
   const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
   const ns=nextStep();
-  let h=`<div class="top"><div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""} 👋</div><button class="iconbtn" id="settings" aria-label="הגדרות">⚙</button></div>
-   <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ‹</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ‹</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ‹</span></button></div>
+  let h=`<div class="top">${GLOBE}<div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
+   <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ${IC.chev}</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ${IC.chev}</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ${IC.chev}</span></button></div>
    <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
-  h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה ←</button></div>`;
+  h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה</button></div>`;
   const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
   const standalone=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+  const notes=[];
   if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
-    h+=`<div class="review" style="background:#eaf3fb;border-color:#bcd6ee"><span style="font-size:24px">📲</span><span class="t"><b>למסך מלא באייפון</b><br>${other?"פתחו את הקישור ב-<b>Safari</b> (לא בכרום), ואז: ":""}כפתור השיתוף ⬆️ ← <b>הוספה למסך הבית</b>, ופותחים רק מהאייקון.</span></div>`; }
+    notes.push(note(IC.phone,"var(--navy)","למסך מלא באייפון",`${other?"פתחו את הקישור ב-Safari (לא בכרום), ואז: ":""}כפתור השיתוף, ואז "הוספה למסך הבית". פותחים רק מהאייקון.`)); }
   if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
-    h+=`<div class="review" style="background:#fff4ec;border-color:#ffc9a8"><span style="font-size:24px">🔖</span><span class="t"><b>עצרת באמצע</b><br>${esc(sessionLabel(ss))} · ${done}/${ss.items.length}</span><button id="goresume" style="background:var(--accent);color:#fff">להמשיך</button></div>`; }
-  if(chunkDone("s0")){ const dk=dayKey(), dr=P.daily&&P.daily[dk];
-    h+=`<div class="review" style="background:#eef7ee;border-color:#bfe3c4"><span style="font-size:24px">🗓️</span><span class="t"><b>האתגר היומי</b><br>${dr?"היום: "+dr.score+"/10 "+dr.grid:"10 מדינות מאירופה · זהות לך ול"+esc(partnerName())}</span><button id="godaily" style="background:#2e9d4f;color:#fff">${dr?"שיתוף":"לשחק"}</button></div>`; }
-  h+=mateCard();
+    notes.push(note(IC.mark,"var(--accent)","עצרת באמצע",`${esc(sessionLabel(ss))}, ${done} מתוך ${ss.items.length}`,`<button class="go" id="goresume" style="background:var(--accent)">להמשיך</button>`)); }
   const wl=weakList();
-  if(wl.length>=3) h+=`<div class="review" style="background:#fdeeee;border-color:#f3c2c2"><span style="font-size:24px">🎯</span><span class="t"><b>המדינות הבעייתיות</b><br>${wl.length} פריטים · ${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?"…":""}</span><button id="goweak" style="background:#d93a3a;color:#fff">לתרגל</button></div>`;
-  if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
+  if(wl.length>=3) notes.push(note(IC.target,"var(--bad)","המדינות הבעייתיות",`${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?" ועוד "+(wl.length-3):""}`,`<button class="go" id="goweak" style="background:var(--bad)">לתרגל</button>`));
+  if(due>0&&ns.kind!=="review") notes.push(note(IC.repeat,"var(--me)","חזרה יומית",`${due} פריטים מחכים לחזרה`,`<button class="go" id="gorev" style="background:var(--me)">לחזור</button>`));
+  h+=arenaCard();
+  if(notes.length) h+=`<div class="notes">${notes.join("")}</div>`;
   // phase 0
   h+=`<div class="phase"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}${(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })()}</div></div>`;
   // phase 1
