@@ -291,7 +291,7 @@ const hasExam=cont=>chunksOf(cont,"K").length>=2;
 const KEY="blindmap_v1";
 let mem=null;
 function load(){ try{ const s=localStorage.getItem(KEY); if(s) return JSON.parse(s);}catch(e){} return mem; }
-function save(){ P.updated=Date.now(); mem=P; try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){} schedulePush(); }
+function save(){ P.updated=Date.now(); mem=P; try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){} schedulePush(); if(typeof schedulePairPush==="function") schedulePairPush(); }
 /* ---- cloud sync: each person's progress in their own private store, follows them across devices ---- */
 let cloudRef=null, cloudState="local", pushT=null, pushing=false, pushAgain=false;
 function schedulePush(){ if(!cloudRef||cloudState==="ro") return; clearTimeout(pushT); pushT=setTimeout(push,1500); }
@@ -674,7 +674,7 @@ window.addEventListener("hashchange",()=>{
   askExit();
 });
 // app sent to background / closed: make sure the round is saved
-document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") snap(); });
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ snap(); pairPush(); } else pairSync(); });
 window.addEventListener("pagehide",()=>snap());
 $("phelp").onclick=()=>{ if(S&&S.introKey) showIntro(S.introKey,true); };
 
@@ -1213,8 +1213,9 @@ function finish(){
       :`<div class="big">📚</div><p class="score">${pct}%</p><h2 style="text-align:center">עוד לא – צריך 90%</h2><p>הטעויות כבר נכנסו לחזרה של מחר. מומלץ לחזור על החבילות שבהן נפלתם (אפשר לבחור שלב 'שליפה' בכל חבילה), ואז לנסות שוב.</p>${mistakes}`;
   } else if(S.type==="daily"){
     const grid=S.items.map(id=>S.first[id]?"🟩":"🟥").join("");
-    P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid}; save();
-    html=`<div class="big">${correct>=9?"🏆":correct>=7?"🎉":"🗺️"}</div><p class="score">${correct}/10</p><p style="text-align:center;font-size:26px;letter-spacing:2px">${grid}</p><p style="text-align:center">אתגר חדש מחר. שלחו את התוצאה – ותראו מי מוביל היום.</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
+    P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid}; save(); pairPush(true).then(pairPull);
+    const mt=P.mate&&P.mate.daily&&P.mate.daily[S.dayKey];
+    html=`<div class="big">${correct>=9?"🏆":correct>=7?"🎉":"🗺️"}</div><p class="score">${correct}/10</p><p style="text-align:center;font-size:26px;letter-spacing:2px">${grid}</p><p style="text-align:center">${mt?esc(partnerName())+" היום: <b>"+mt.score+"/10</b> "+esc(mt.grid)+"<br>":""}אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
   } else if(S.type==="world"){
     pass=pct>=90; const prev=P.exams.world||{}; P.exams.world={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
     html=`<div class="big">${pass?"🌍":"🗺️"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${pass?"אתם קוראים מפה עיוורת!":"כמעט שם"}</h2><p>${correct} מתוך ${total} מדינות. ${pass?"הישג אמיתי.":"הטעויות נכנסו לחזרה היומית."} סגרו את החלון כדי לראות את המפה הצבועה.</p>${mistakes}`;
@@ -1288,6 +1289,7 @@ function renderHome(){
     h+=`<div class="review" style="background:#fff4ec;border-color:#ffc9a8"><span style="font-size:24px">🔖</span><span class="t"><b>עצרת באמצע</b><br>${esc(sessionLabel(ss))} · ${done}/${ss.items.length}</span><button id="goresume" style="background:var(--accent);color:#fff">להמשיך</button></div>`; }
   if(chunkDone("s0")){ const dk=dayKey(), dr=P.daily&&P.daily[dk];
     h+=`<div class="review" style="background:#eef7ee;border-color:#bfe3c4"><span style="font-size:24px">🗓️</span><span class="t"><b>האתגר היומי</b><br>${dr?"היום: "+dr.score+"/10 "+dr.grid:"10 מדינות מאירופה · זהות לך ול"+esc(partnerName())}</span><button id="godaily" style="background:#2e9d4f;color:#fff">${dr?"שיתוף":"לשחק"}</button></div>`; }
+  h+=mateCard();
   const wl=weakList();
   if(wl.length>=3) h+=`<div class="review" style="background:#fdeeee;border-color:#f3c2c2"><span style="font-size:24px">🎯</span><span class="t"><b>המדינות הבעייתיות</b><br>${wl.length} פריטים · ${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?"…":""}</span><button id="goweak" style="background:#d93a3a;color:#fff">לתרגל</button></div>`;
   if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
@@ -1326,6 +1328,7 @@ function renderHome(){
   $("gonext").onclick=()=>go(ns);
   if($("gorev")) $("gorev").onclick=()=>startReview();
   if($("godaily")) $("godaily").onclick=()=>startDaily();
+  if($("gopair")) $("gopair").onclick=pairSheet;
   if($("goweak")) $("goweak").onclick=()=>startWeak();
   if($("goresume")) $("goresume").onclick=()=>{ const ss=P.session;
     if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
@@ -1356,6 +1359,86 @@ function onboarding(){
   $("m1").onclick=()=>{ const n=$("nm").value.trim(); if(!n){ $("nm").focus(); return; } P.name=n; save(); delete $("modal").dataset.sticky; closeSheet(); renderHome(); };
 }
 
+/* =============================== PAIR SYNC (Firebase Firestore, REST) ===============================
+   Each phone writes one small document: rooms/<pair code>/players/<device id> – name, progress
+   summary and the last 60 daily-challenge results – and reads the others in the same room.
+   Only in the installed (GitHub) app; offline it just keeps working and syncs on the next open. */
+const FB={project:"worldmap-46066",key:"AIzaSyA2YO7vMMAyW2KyBZHQOjoeA6e_2hoAJJg"};
+const FB_BASE="https://firestore.googleapis.com/v1/projects/"+FB.project+"/databases/(default)/documents";
+const pairOn=()=>!!(window.PWA&&P.pair);
+function toFS(v){
+  if(typeof v==="string") return {stringValue:v};
+  if(typeof v==="number") return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+  if(typeof v==="boolean") return {booleanValue:v};
+  if(v&&typeof v==="object"){ const f={}; for(const k in v) f[k]=toFS(v[k]); return {mapValue:{fields:f}}; }
+  return {nullValue:null};
+}
+function fromFS(x){
+  if(!x) return null;
+  if("stringValue" in x) return x.stringValue; if("integerValue" in x) return +x.integerValue; if("doubleValue" in x) return +x.doubleValue;
+  if("booleanValue" in x) return x.booleanValue; if("mapValue" in x){ const o={}, f=x.mapValue.fields||{}; for(const k in f) o[k]=fromFS(f[k]); return o; }
+  return null;
+}
+function mySummary(){
+  const days=Object.keys(P.daily||{}).sort().slice(-60), daily={};
+  for(const d of days) daily[d]={score:P.daily[d].score,grid:P.daily[d].grid};
+  const ns=nextStep();
+  return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily};
+}
+let pairPushed="", pairBusy=false, pairT=null;
+async function pairPush(force){
+  if(!pairOn()||pairBusy) return; P.pid=P.pid||("d"+Math.random().toString(36).slice(2,10));
+  const sum=mySummary(), sig=JSON.stringify(sum); if(!force&&sig===pairPushed) return;
+  pairBusy=true;
+  try{
+    const fields={}; for(const k in sum) fields[k]=toFS(sum[k]); fields.updated=toFS(Date.now());
+    const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players/"+P.pid+"?key="+FB.key,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields})});
+    if(r.ok){ pairPushed=sig; P.pairErr=null; } else P.pairErr="שגיאה "+r.status;
+  }catch(e){ P.pairErr="אין חיבור"; }
+  pairBusy=false;
+}
+async function pairPull(){
+  if(!pairOn()) return;
+  try{
+    const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players?key="+FB.key+"&pageSize=20");
+    if(!r.ok){ P.pairErr="שגיאה "+r.status; return; }
+    const j=await r.json(); const others=(j.documents||[]).map(d=>{ const o={}; for(const k in (d.fields||{})) o[k]=fromFS(d.fields[k]); o.id=d.name.split("/").pop(); return o; }).filter(o=>o.id!==P.pid);
+    others.sort((a,b)=>(b.updated||0)-(a.updated||0));
+    P.mate=others[0]||null; P.mateAt=Date.now(); P.pairErr=null;
+    try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){}
+    if(!$("home").classList.contains("hidden")&&$("modal").classList.contains("hidden")) renderHome();
+  }catch(e){ P.pairErr="אין חיבור"; }
+}
+async function pairSync(){ await pairPush(); await pairPull(); }
+function schedulePairPush(){ if(!pairOn()) return; clearTimeout(pairT); pairT=setTimeout(pairPush,2500); }
+function agoText(t){ if(!t) return ""; const m=Math.round((Date.now()-t)/60000); return m<2?"עכשיו":m<60?"לפני "+m+" דק'":m<1440?"לפני "+Math.round(m/60)+" שע'":"לפני "+Math.round(m/1440)+" ימים"; }
+function mateCard(){
+  if(!window.PWA) return "";
+  const pn=esc(partnerName());
+  if(!P.pair) return `<div class="review" style="background:#f3effb;border-color:#d8cdf0"><span style="font-size:24px">👫</span><span class="t"><b>לראות את התוצאות של ${pn}</b><br>מחברים את שני הטלפונים בקוד זוג</span><button id="gopair" style="background:#6b4fbb;color:#fff">לחבר</button></div>`;
+  const m=P.mate;
+  if(!m) return `<div class="review" style="background:#f3effb;border-color:#d8cdf0"><span style="font-size:24px">👫</span><span class="t"><b>${pn}</b><br>${P.pairErr?esc(P.pairErr)+" · ":""}מחכה לחיבור של ${pn} עם אותו קוד (<b>${esc(P.pair)}</b>)</span></div>`;
+  const dk=dayKey(), mine=P.daily&&P.daily[dk], theirs=m.daily&&m.daily[dk];
+  let today;
+  if(theirs&&mine) today=`היום: <b>${theirs.score}/10</b> <span style="letter-spacing:1px">${esc(theirs.grid)}</span>`;
+  else if(theirs) today=`כבר שיחק/ה היום – התוצאה תיחשף אחרי שתשחק/י`;
+  else today=`עוד לא שיחק/ה היום`;
+  let me=0,them=0,tie=0;
+  for(const d in (P.daily||{})){ const t=m.daily&&m.daily[d]; if(!t||d===dk&&!(mine&&theirs)) continue; const a=P.daily[d].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+  const h2h=(me+them+tie)?`ראש בראש: אני <b>${me}</b> · ${pn} <b>${them}</b>${tie?" · תיקו "+tie:""}`:"ראש בראש: עוד אין ימים משותפים";
+  return `<div class="review" style="background:#f3effb;border-color:#d8cdf0;align-items:flex-start"><span style="font-size:24px">👫</span><span class="t" style="line-height:1.55"><b>${pn}</b> <small style="color:#6b7682">· עודכן ${agoText(m.updated)}</small><br>🗓️ ${today}<br>⚔️ ${h2h}<br>🗺️ ${m.learned||0}/${TOTAL} מדינות · ${m.longTerm||0} בזיכרון ארוך · ${m.streak||0} ימים ברצף<br><small style="color:#6b7682">${esc(m.stage||"")}</small></span></div>`;
+}
+function pairSheet(){
+  sheet(`<h2>קוד זוג</h2><p style="font-size:14.5px">שניכם מכניסים <b>אותו קוד</b> (לפחות 6 תווים, מילה שתמציאו). מרגע זה כל אחד רואה במסך הראשי את התוצאות של השני: האתגר היומי, ראש בראש וההתקדמות.<br><small>מי שיודע את הקוד יכול לראות את התוצאות – לא לשים בו מידע אישי.</small></p>
+    <input class="intro-name" id="pc" maxlength="30" placeholder="למשל: shoshi2026" autocomplete="off" autocapitalize="off">
+    <button class="btn" id="a1">שמירה וחיבור</button><div class="gap"></div>${P.pair?'<button class="btn sec" id="a3" style="color:#d93a3a">ניתוק</button><div class="gap"></div>':''}<button class="btn sec" id="a2">ביטול</button>`);
+  $("pc").value=P.pair||"";
+  $("a2").onclick=closeSheet;
+  if($("a3")) $("a3").onclick=()=>{ P.pair=null; P.mate=null; save(); closeSheet(); renderHome(); };
+  $("a1").onclick=()=>{ const v=$("pc").value.trim().toLowerCase().replace(/[\/\s]+/g,"-");
+    if(v.length<6){ $("pc").style.borderColor="#d93a3a"; $("a1").textContent="לפחות 6 תווים"; return; }
+    P.pair=v; P.mate=null; pairPushed=""; save(); closeSheet(); renderHome(); pairSync(); };
+}
 function settings(){
   sheet(`<h2>הגדרות וגיבוי</h2>
   <p style="font-size:14px">${cloudState==="cloud"?"ההתקדמות נשמרת בחשבון שלך ומסתנכרנת בין מכשירים. קוד גיבוי הוא רשת ביטחון נוספת.":"ההתקדמות שמורה בדפדפן במכשיר הזה. כדי לגבות או להעביר למכשיר אחר: מעתיקים את הקוד ושומרים אותו (למשל בהודעה לעצמכם)."}</p>
@@ -1364,6 +1447,7 @@ function settings(){
   <button class="btn sec" id="imp">שחזור מקוד</button><div class="gap"></div>
   <button class="btn sec" id="how">איך האפליקציה עובדת?</button><div class="gap"></div>
   <button class="btn sec" id="ren">שינוי שם</button><div class="gap"></div>
+  ${window.PWA?`<button class="btn sec" id="pairb">👫 קוד זוג${P.pair?" ("+esc(P.pair)+")":""}</button><div class="gap"></div>`:""}
   <button class="btn sec" id="ptn">שם בן/בת הזוג באתגר היומי (${esc(partnerName())})</button><div class="gap"></div>
   <button class="btn sec" id="rst" style="color:#d93a3a">איפוס כל ההתקדמות</button><div class="gap"></div>
   <button class="btn" id="m0">סגירה</button>`);
@@ -1375,6 +1459,7 @@ function settings(){
   $("how").onclick=()=>{ P.name=P.name; closeSheet(); const n=P.name; P.name=""; onboarding(); P.name=n; $("nm").value=n; };
   $("ren").onclick=()=>{ sheet(`<h2>שינוי שם</h2><input class="intro-name" id="nn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("nn").value=P.name; $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("nn").value.trim(); if(n){P.name=n;save();renderHome();} closeSheet(); }; };
+  if($("pairb")) $("pairb").onclick=()=>{ closeSheet(); pairSheet(); };
   $("ptn").onclick=()=>{ sheet(`<h2>איך לקרוא לבן/בת הזוג?</h2><p style="font-size:14px">מופיע באתגר היומי: "זהות לך ול..."</p><input class="intro-name" id="pn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("pn").value=partnerName(); $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("pn").value.trim(); if(n){P.partner=n;save();renderHome();} closeSheet(); }; };
   $("rst").onclick=()=>{ sheet(`<h2>לאפס הכול?</h2><p>כל ההתקדמות תימחק מהמכשיר הזה. אי אפשר לבטל.</p><button class="btn" id="a1" style="background:#d93a3a">כן, לאפס</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
@@ -1408,6 +1493,7 @@ window.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(
 try{ if(location.hash==="#play") history.replaceState(null,"",location.pathname+location.search); }catch(e){}
 renderHome();
 cloudInit();
+pairSync();
 window.__app={get P(){return P;},startStudy,startWeak,startDaily,dailyItems,weakList,seaAt,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,startQuick,startReview,get S(){return S;},nextStep};
 })();
 </script>
