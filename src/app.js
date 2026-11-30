@@ -455,7 +455,7 @@ const INTRO={
   ukB:["בונוס · ארבע הארצות של בריטניה","<b>הממלכה המאוחדת</b> היא מדינה ריבונית אחת (מושב אחד באו\"ם), שמורכבת מארבע 'ארצות': <b>אנגליה, סקוטלנד, ויילס וצפון אירלנד</b>.<br><br><b>למה זה חשוב?</b><br>• <b>כדורגל ורוגבי:</b> לכל אחת נבחרת משלה. ההתאחדויות שלהן קדמו לפיפ\"א, ולכן הן שמרו על מעמד נפרד – ולכן במונדיאל וביורו רואים את אנגליה, סקוטלנד וויילס כנבחרות נפרדות.<br>• <b>פוליטיקה:</b> לסקוטלנד, לוויילס ולצפון אירלנד יש פרלמנט או אספה משלהן. בסקוטלנד נערך משאל עם על עצמאות ב-2014, והגבול בצפון אירלנד היה אחת הסוגיות הקשות בברקזיט.<br>• <b>מלכודת נפוצה:</b> 'בריטניה הגדולה' היא <i>האי</i> – אנגליה, סקוטלנד וויילס. הממלכה המאוחדת כוללת גם את צפון אירלנד.<br><br>הבונוס לא נספר בהתקדמות ולא במבחנים. עובר את אותם 4 שלבים כמו כל חבילה."],
   seaB:["בונוס · ימים מרכזיים","13 הימים והמפרצים שמופיעים כמעט בכל מפה עיוורת: <b>התיכון, האדום, השחור, הכספי, הקריבי, הבלטי, הצפוני, ים סין הדרומי, ים יפן, מפרץ מקסיקו, המפרץ הפרסי, הים הערבי ומפרץ בנגל</b>.<br><br>כל ים מסומן בקו מקווקו דק. כמו האוקיינוסים, גם הגבול של ים במים פתוחים הוא מוסכם – למשל הים הערבי ומפרץ בנגל הם חלקים מהאוקיינוס ההודי. <b>הים הכספי</b> הוא בעצם אגם סגור, אבל נקרא 'ים'.<br><br>בונוס – לא נספר בהתקדמות. אותם 4 שלבים כמו כל חבילה."],
   weak:["המדינות הבעייתיות","כאן נאספות המדינות שטעית בהן <b>לפחות פעמיים</b> – בכל סוגי התרגול והמבחנים. מדינה יוצאת מהרשימה אחרי <b>3 תשובות נכונות ברצף</b>.<br><br>איתור ושליפה בערבוב, עם אותם כללים כמו בתרגול: טעות – לא ממשיכים עד שעונים נכון, והשאלה חוזרת בסוף."],
-  daily:["האתגר היומי","כל יום 10 מדינות – <b>אותן 10 לך ולזוגתך</b> (נקבעות לפי התאריך). איתור על מפת העולם, ניסיון אחד לכל מדינה.<br><br>אפשר לשחק פעם ביום. בסוף – תוצאה עם 🟩🟥 לשליחה בוואטסאפ, ותראו מי מנצח."],
+  daily:["האתגר היומי","כל יום 10 מדינות מאירופה – <b>אותן 10 לך ול{PARTNER}</b> (נקבעות לפי התאריך). איתור על המפה, ניסיון אחד לכל מדינה.<br><br>אפשר לשחק פעם ביום. בסוף – תוצאה עם 🟩🟥 לשליחה בוואטסאפ, ותראו מי מנצח."],
   exam:["מבחן יבשת","כל המדינות המוכרות של היבשת, בערבוב: חלק איתור וחלק שליפה. <b>בלי רמזים ובלי הזדמנות שנייה.</b><br><br>90% כדי לעבור. מעבר פותח את המדינות הקטנות והנידחות של היבשת. נכשלתם? אין בעיה – הטעויות יוצגו בסוף ונכנסות לחזרה."],
   review:["חזרה יומית","מה שכבר למדתם חוזר במרווחים הולכים וגדלים: יום → 3 ימים → שבוע → שבועיים → חודש.<br><br>תשובה נכונה דוחה את הפריט לעוד יותר זמן. טעות – והוא חוזר מחר. זו השיטה שמונעת לשכוח את אפריקה בזמן שלומדים את אסיה. כמה דקות ביום מספיקות."],
   world:["המפה העיוורת","כל 197 המדינות על מפת עולם מלאה. <b>בלי מסגור, בלי רמזים.</b> מותר להגדיל ולהזיז.<br><br>כל מדינה שמצאתם נצבעת בירוק, ומה שפספסתם באדום – בסוף תראו את כל המפה. 90% כדי 'לסיים את המשחק'. אפשר לצאת באמצע ולהתחיל מחדש מתי שרוצים."],
@@ -463,7 +463,7 @@ const INTRO={
 };
 function showIntro(key,force){
   if(!force&&P.intro[key]) return false;
-  const [t,b]=INTRO[key];
+  const [t,b0]=INTRO[key]; const b=b0.replace(/\{PARTNER\}/g,esc(partnerName()));
   sheet(`<h2>${t}</h2><p>${b}</p><button class="btn" id="m1">הבנתי, בואו נתחיל</button>`);
   $("m1").onclick=()=>{ P.intro[key]=1; if(key==="ukB"||key==="seaB") P.intro.m1=1; save(); closeSheet(); };
   return true;
@@ -509,11 +509,15 @@ function startWeak(res){
   begin(res);
 }
 /* daily challenge: the same 10 countries for everyone on the same date (seeded, no server) */
+// Daily challenge pool – for now Europe's well-known countries only (no micro-states, no UK parts)
+const DAILY_CHUNKS=["eu1","eu2","eu3","eu4"];
+// how the partner is called in the challenge: on the iPhone "שושי בן", elsewhere "שושי בת" (editable in ⚙)
+function partnerName(){ if(P.partner) return P.partner; const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); return iOS?"שושי בן":"שושי בת"; }
 function dayKey(d){ d=d||new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function dailyItems(key){
-  let h=2166136261; for(const ch of "worldmap:"+key){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); }
+  let h=2166136261; for(const ch of "worldmap-eu:"+key){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); }
   let a=h>>>0; const rnd=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
-  const pool=CHUNKS.filter(c=>c.tier==="K").flatMap(c=>c.items).sort();
+  const pool=DAILY_CHUNKS.flatMap(id=>CH[id].items).sort();
   const out=[]; while(out.length<10){ const x=pool[Math.floor(rnd()*pool.length)]; if(!out.includes(x)) out.push(x); }
   return out;
 }
@@ -534,7 +538,7 @@ function startDaily(res){
   if(P.daily[key]&&!res){ shareDaily(key); return; }
   const items=dailyItems(key);
   if(res===undefined&&maybeResume("daily",ss=>ss.items.join()===items.join(),()=>startDaily(null),ss=>startDaily(ss))) return;
-  S={type:"daily",items,dayKey:key,fixedOrder:true,title:"האתגר היומי",sub:"10 מדינות · זהות לשניכם",oneShot:true,modes:[3],introKey:"daily",frame:()=>lonlatBox([[-25,-36],[65,62]]),persistMarks:true};
+  S={type:"daily",items,dayKey:key,fixedOrder:true,title:"האתגר היומי",sub:"10 מדינות · זהות לך ול"+partnerName(),oneShot:true,modes:[3],introKey:"daily",frame:()=>lonlatBox([[-11,36],[32,66]]),persistMarks:true};
   begin(res);
 }
 function startChunk(id,mode,res){
@@ -1048,7 +1052,7 @@ function renderHome(){
   if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
     h+=`<div class="review" style="background:#fff4ec;border-color:#ffc9a8"><span style="font-size:24px">🔖</span><span class="t"><b>עצרת באמצע</b><br>${esc(sessionLabel(ss))} · ${done}/${ss.items.length}</span><button id="goresume" style="background:var(--accent);color:#fff">להמשיך</button></div>`; }
   if(chunkDone("s0")){ const dk=dayKey(), dr=P.daily&&P.daily[dk];
-    h+=`<div class="review" style="background:#eef7ee;border-color:#bfe3c4"><span style="font-size:24px">🗓️</span><span class="t"><b>האתגר היומי</b><br>${dr?"היום: "+dr.score+"/10 "+dr.grid:"10 מדינות · זהות לשניכם"}</span><button id="godaily" style="background:#2e9d4f;color:#fff">${dr?"שיתוף":"לשחק"}</button></div>`; }
+    h+=`<div class="review" style="background:#eef7ee;border-color:#bfe3c4"><span style="font-size:24px">🗓️</span><span class="t"><b>האתגר היומי</b><br>${dr?"היום: "+dr.score+"/10 "+dr.grid:"10 מדינות מאירופה · זהות לך ול"+esc(partnerName())}</span><button id="godaily" style="background:#2e9d4f;color:#fff">${dr?"שיתוף":"לשחק"}</button></div>`; }
   const wl=weakList();
   if(wl.length>=3) h+=`<div class="review" style="background:#fdeeee;border-color:#f3c2c2"><span style="font-size:24px">🎯</span><span class="t"><b>המדינות הבעייתיות</b><br>${wl.length} פריטים · ${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?"…":""}</span><button id="goweak" style="background:#d93a3a;color:#fff">לתרגל</button></div>`;
   if(due>0&&ns.kind!=="review") h+=`<div class="review"><span style="font-size:24px">🔁</span><span class="t"><b>חזרה יומית</b><br>${due} פריטים מחכים</span><button id="gorev">לחזור</button></div>`;
@@ -1125,6 +1129,7 @@ function settings(){
   <button class="btn sec" id="imp">שחזור מקוד</button><div class="gap"></div>
   <button class="btn sec" id="how">איך האפליקציה עובדת?</button><div class="gap"></div>
   <button class="btn sec" id="ren">שינוי שם</button><div class="gap"></div>
+  <button class="btn sec" id="ptn">שם בן/בת הזוג באתגר היומי (${esc(partnerName())})</button><div class="gap"></div>
   <button class="btn sec" id="rst" style="color:#d93a3a">איפוס כל ההתקדמות</button><div class="gap"></div>
   <button class="btn" id="m0">סגירה</button>`);
   $("m0").onclick=closeSheet;
@@ -1135,6 +1140,8 @@ function settings(){
   $("how").onclick=()=>{ P.name=P.name; closeSheet(); const n=P.name; P.name=""; onboarding(); P.name=n; $("nm").value=n; };
   $("ren").onclick=()=>{ sheet(`<h2>שינוי שם</h2><input class="intro-name" id="nn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("nn").value=P.name; $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("nn").value.trim(); if(n){P.name=n;save();renderHome();} closeSheet(); }; };
+  $("ptn").onclick=()=>{ sheet(`<h2>איך לקרוא לבן/בת הזוג?</h2><p style="font-size:14px">מופיע באתגר היומי: "זהות לך ול..."</p><input class="intro-name" id="pn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
+    $("pn").value=partnerName(); $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("pn").value.trim(); if(n){P.partner=n;save();renderHome();} closeSheet(); }; };
   $("rst").onclick=()=>{ sheet(`<h2>לאפס הכול?</h2><p>כל ההתקדמות תימחק מהמכשיר הזה. אי אפשר לבטל.</p><button class="btn" id="a1" style="background:#d93a3a">כן, לאפס</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("a1").onclick=()=>{ const n=P.name; P={name:n,chunks:{},exams:{},srs:{},intro:{},days:[],created:Date.now()}; save(); closeSheet(); renderHome(); };
     $("a2").onclick=closeSheet; };
