@@ -33,7 +33,8 @@ input{font:inherit}
 .hello{font-size:22px;font-weight:700}
 .iconbtn{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.12);display:grid;place-items:center;font-size:19px;color:#fff}
 .stats{display:flex;gap:10px;margin-top:16px}
-.stat{flex:1;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 12px}
+.stat{flex:1;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;color:#fff;text-align:right}
+.stat:active{background:rgba(255,255,255,.2)}
 .stat b{display:block;font-size:22px}
 .stat span{font-size:12.5px;opacity:.8}
 .bar{height:8px;background:rgba(255,255,255,.18);border-radius:8px;overflow:hidden;margin-top:14px}
@@ -186,6 +187,7 @@ input{font:inherit}
 .step b{display:block;font-size:15px}
 .step small{color:var(--muted);font-size:12.5px}
 .mistakes{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.mistakes span.okc{background:#dff3e5;color:#1d6b34}
 .mistakes span{background:#fde6e6;color:#a32020;padding:4px 10px;border-radius:14px;font-size:13.5px}
 textarea{width:100%;min-height:90px;border-radius:12px;border:2px solid var(--line);padding:10px;font:inherit;font-size:13px;direction:ltr}
 .intro-name{width:100%;padding:13px 14px;border-radius:12px;border:2px solid var(--line);font-size:17px;margin:4px 0 14px}
@@ -332,7 +334,9 @@ async function cloudInit(){
   }catch(e){}
 }
 let P=load()||{name:"",chunks:{},exams:{},srs:{},intro:{},days:[],created:Date.now()};
-function fixP(){ P.chunks=P.chunks||{};P.exams=P.exams||{};P.srs=P.srs||{};P.intro=P.intro||{};P.days=P.days||[]; }
+function fixP(){ P.chunks=P.chunks||{};P.exams=P.exams||{};P.srs=P.srs||{};P.intro=P.intro||{};P.days=P.days||[];
+  // one-time fix: steps that were earned on the same day (old bug) go back to step 1, due tomorrow at the latest
+  if(!P.fixSrs1){ for(const id in P.srs){ const s=P.srs[id]; if(s.b>1){ s.b=1; s.d=Math.min(s.d,Date.now()+DAY); } } P.fixSrs1=1; } }
 fixP();
 
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate();};
@@ -345,11 +349,14 @@ function streak(){
   return n;
 }
 const INT=[0,1,3,7,14,30,60,120];
+// Spaced review: a country moves up a step ONLY when it was due (enough days passed).
+// Correct answers on the same day (quick test, daily challenge…) don't move it forward.
 function srsUpdate(id,ok){
-  const s=P.srs[id]||{b:0,d:0};
-  if(ok){ s.b=Math.min(s.b+1,7); } else { s.b=1; }
-  s.d=Date.now()+INT[s.b]*DAY - 3*3600e3; // a few hours slack
-  P.srs[id]=s;
+  const now=Date.now(), slack=3*3600e3, s=P.srs[id];
+  if(!s){ P.srs[id]={b:1,d:now+DAY-slack}; return; }
+  if(!ok){ s.b=1; s.d=now+DAY-slack; return; }
+  if(s.d>now) return;
+  s.b=Math.min(s.b+1,7); s.d=now+INT[s.b]*DAY-slack;
 }
 // "problem countries": wrong first attempts across all rounds; 3 correct in a row clears one
 function trackErr(id,ok){
@@ -1278,7 +1285,7 @@ function renderHome(){
   const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
   const ns=nextStep();
   let h=`<div class="top"><div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""} 👋</div><button class="iconbtn" id="settings" aria-label="הגדרות">⚙</button></div>
-   <div class="stats"><div class="stat"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו</span></div><div class="stat"><b>${lt}</b><span>בזיכרון ארוך-טווח</span></div><div class="stat"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף</span></div></div>
+   <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ‹</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ‹</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ‹</span></button></div>
    <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
   h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה ←</button></div>`;
   const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
@@ -1335,6 +1342,7 @@ function renderHome(){
     else if(ss.kind==="review") startReview(ss); else if(ss.kind==="world") startWorld(ss);
     else if(ss.kind==="weak") startWeak(ss); else if(ss.kind==="daily") startDaily(ss); else startQuick(ss); };
   $("settings").onclick=settings;
+  $("st1").onclick=learnedSheet; $("st2").onclick=knownSheet; $("st3").onclick=streakSheet;
   $("home").querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
   $("home").querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });
   $("home").querySelector("[data-world]").onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 0–2 הושלמו."); startWorld(); };
@@ -1426,7 +1434,7 @@ function mateCard(){
   let me=0,them=0,tie=0;
   for(const d in (P.daily||{})){ const t=m.daily&&m.daily[d]; if(!t||d===dk&&!(mine&&theirs)) continue; const a=P.daily[d].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
   const h2h=(me+them+tie)?`ראש בראש: אני <b>${me}</b> · ${pn} <b>${them}</b>${tie?" · תיקו "+tie:""}`:"ראש בראש: עוד אין ימים משותפים";
-  return `<div class="review" style="background:#f3effb;border-color:#d8cdf0;align-items:flex-start"><span style="font-size:24px">👫</span><span class="t" style="line-height:1.55"><b>${pn}</b> <small style="color:#6b7682">· עודכן ${agoText(m.updated)}</small><br>🗓️ ${today}<br>⚔️ ${h2h}<br>🗺️ ${m.learned||0}/${TOTAL} מדינות · ${m.longTerm||0} בזיכרון ארוך · ${m.streak||0} ימים ברצף<br><small style="color:#6b7682">${esc(m.stage||"")}</small></span></div>`;
+  return `<div class="review" style="background:#f3effb;border-color:#d8cdf0;align-items:flex-start"><span style="font-size:24px">👫</span><span class="t" style="line-height:1.55"><b>${pn}</b> <small style="color:#6b7682">· עודכן ${agoText(m.updated)}</small><br>🗓️ ${today}<br>⚔️ ${h2h}<br>🗺️ ${m.learned||0}/${TOTAL} מדינות · ${m.longTerm||0} בעל פה · ${m.streak||0} ימים ברצף<br><small style="color:#6b7682">${esc(m.stage||"")}</small></span></div>`;
 }
 function pairSheet(){
   sheet(`<h2>קוד זוג</h2><p style="font-size:14.5px">שניכם מכניסים <b>אותו קוד</b> (לפחות 6 תווים, מילה שתמציאו). מרגע זה כל אחד רואה במסך הראשי את התוצאות של השני: האתגר היומי, ראש בראש וההתקדמות.<br><small>מי שיודע את הקוד יכול לראות את התוצאות – לא לשים בו מידע אישי.</small></p>
@@ -1438,6 +1446,34 @@ function pairSheet(){
   $("a1").onclick=()=>{ const v=$("pc").value.trim().toLowerCase().replace(/[\/\s]+/g,"-");
     if(v.length<6){ $("pc").style.borderColor="#d93a3a"; $("a1").textContent="לפחות 6 תווים"; return; }
     P.pair=v; P.mate=null; pairPushed=""; save(); closeSheet(); renderHome(); pairSync(); };
+}
+/* ---------- detail windows for the three numbers on the home screen ---------- */
+function chipList(ids,cls){ return `<div class="mistakes" style="margin-bottom:12px">${ids.map(id=>`<span class="${cls||"okc"}">${esc(ITEMS[id].he)}</span>`).join("")}</div>`; }
+function learnedSheet(){
+  let h=`<h2>מדינות נלמדו · ${learnedCountries()}/${TOTAL}</h2><p>מדינה נחשבת "נלמדה" כשסיימת את כל 4 השלבים של החבילה שלה.</p>`;
+  for(const c of CONT_ORDER){
+    const all=COUNTRIES.filter(id=>ITEMS[id].cont===c), got=all.filter(id=>chunkDone(ITEMS[id].chunk));
+    h+=`<p style="margin:10px 0 4px"><b>${CONT[c]}</b> · ${got.length}/${all.length}</p>`+(got.length?chipList(got):`<p style="font-size:13.5px;color:#6b7682;margin:0 0 8px">עוד לא</p>`);
+  }
+  sheet(h+`<button class="btn sec" id="m0">סגירה</button>`); $("m0").onclick=closeSheet;
+}
+function whenText(d){ const n=Math.ceil((d-Date.now())/DAY); return n<=0?"היום":n===1?"מחר":"בעוד "+n+" ימים"; }
+function knownSheet(){
+  const ids=COUNTRIES.filter(id=>P.srs[id]);
+  const known=ids.filter(id=>P.srs[id].b>=4), onway=ids.filter(id=>P.srs[id].b<4);
+  let h=`<h2>ידועות בעל פה · ${known.length}</h2>
+    <p>אחרי שמסיימים חבילה, המדינות שלה חוזרות בחזרה היומית: <b>מחר</b>, <b>עוד 3 ימים</b> ו<b>עוד שבוע</b>. מדינה שענית עליה נכון בשלוש הפעמים האלה – <b>ידועה בעל פה</b>. טעות מחזירה אותה להתחלה.</p>`;
+  h+=`<p style="margin:10px 0 4px"><b>✅ ידועות בעל פה</b></p>`+(known.length?chipList(known):`<p style="font-size:13.5px;color:#6b7682;margin:0 0 8px">עוד אין – זה לוקח לפחות 11 יום מסיום חבילה.</p>`);
+  for(const left of [1,2,3]){
+    const g=onway.filter(id=>4-P.srs[id].b===left).sort((a,b)=>P.srs[a].d-P.srs[b].d); if(!g.length) continue;
+    h+=`<p style="margin:10px 0 4px"><b>⏳ ${left===1?"עוד חזרה אחת":"עוד "+left+" חזרות"}</b> (${g.length})</p><div class="mistakes" style="margin-bottom:12px">${g.map(id=>`<span class="okc" style="background:#fff4d6;color:#7a5a00">${esc(ITEMS[id].he)} · ${whenText(P.srs[id].d)}</span>`).join("")}</div>`;
+  }
+  sheet(h+`<button class="btn sec" id="m0">סגירה</button>`); $("m0").onclick=closeSheet;
+}
+function streakSheet(){
+  const st=streak();
+  sheet(`<h2>ימים ברצף · ${st}</h2><p>כמה ימים ברציפות סיימת לפחות סבב אחד – תרגול, חזרה, מבחן או האתגר היומי. יום בלי סבב מאפס את הרצף.</p><p>${st?"כדי לשמור על הרצף – לסיים היום לפחות סבב אחד.":"סיים/י סבב אחד היום כדי להתחיל רצף."}</p><button class="btn sec" id="m0">סגירה</button>`);
+  $("m0").onclick=closeSheet;
 }
 function settings(){
   sheet(`<h2>הגדרות וגיבוי</h2>
