@@ -282,3 +282,20 @@ exports.TERR = {
  "Saint Helena":["סנט הלנה","טריטוריה בריטית","af"],
  "Br. Indian Ocean Ter.":["הטריטוריה הבריטית באוקיינוס ההודי","טריטוריה בריטית","as"]
 };
+
+// Seas bonus: id -> [Hebrew|aliases, [Natural Earth marine polygon names merged into it]]
+exports.SEAS = {
+ med:["הים התיכון|התיכון|ים התיכון",["Mediterranean Sea","Tyrrhenian Sea","Adriatic Sea","Ionian Sea","Aegean Sea","Balearic Sea","Golfe du Lion"]],
+ red:["הים האדום|האדום|ים סוף",["Red Sea"]],
+ black:["הים השחור|השחור",["Black Sea"]],
+ casp:["הים הכספי|הכספי",["Caspian Sea"]],
+ carib:["הים הקריבי|הקריבי|הקאריבי|הים הקאריבי",["Caribbean Sea","Gulf of Honduras"]],
+ baltic:["הים הבלטי|הבלטי",["Baltic Sea","Gulf of Bothnia","Gulf of Finland"]],
+ north:["הים הצפוני|הצפוני",["North Sea"]],
+ scs:["ים סין הדרומי|סין הדרומי",["South China Sea","Gulf of Thailand","Gulf of Tonkin"]],
+ gom:["מפרץ מקסיקו",["Gulf of Mexico","Bahía de Campeche"]],
+ pers:["המפרץ הפרסי|הפרסי|מפרץ פרסי",["Persian Gulf"]],
+ arab:["הים הערבי|הערבי",["Arabian Sea"]],
+ bengal:["מפרץ בנגל|בנגל",["Bay of Bengal"]],
+ japan:["ים יפן",["Sea of Japan"]]
+};

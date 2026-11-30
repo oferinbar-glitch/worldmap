@@ -44,7 +44,7 @@ for(const g of out.objects.w.geometries){
   if(area<SMALL){ nSmall++; walk(g.arcs,i=>protectedArcs.add(i)); }
 }
 for(const i of protectedArcs) for(const p of out.arcs[i]) p[2]=Infinity;
-const KEEP=+(process.env.KEEP||0.08); // fraction of ordinary points kept
+const KEEP=+(process.env.KEEP||0.04); // fraction of ordinary points kept
 const thr=tsimp.quantile(out,KEEP);
 out=tsimp.simplify(out,thr);
 out=tc.quantize(out,4e6);
@@ -55,3 +55,14 @@ console.log("small features",nSmall,"protected arcs",protectedArcs.size,"topo by
 const ukfc=JSON.parse(fs.readFileSync("uk.geojson"));
 let uk=ts.topology({u:ukfc}); uk=tsimp.presimplify(uk); uk=tsimp.simplify(uk,tsimp.quantile(uk,0.12)); uk=tc.quantize(uk,1e6);
 fs.writeFileSync("uk.json",JSON.stringify(uk)); console.log("uk bytes",fs.statSync("uk.json").size);
+
+// Seas bonus (Natural Earth 50m marine polygons, merged per sea)
+const marine=JSON.parse(fs.readFileSync("marine50.geojson"));
+const want={}; for(const id in M.SEAS) for(const n of M.SEAS[id][1]) want[n]=id;
+const mfeat=marine.features.filter(f=>want[f.properties.name]).map(f=>({type:"Feature",properties:{k:want[f.properties.name]},geometry:f.geometry}));
+for(const id in M.SEAS) if(!mfeat.some(f=>f.properties.k===id)) throw "sea missing "+id;
+let st=ts.topology({m:{type:"FeatureCollection",features:mfeat}});
+const byK={}; st.objects.m.geometries.forEach(g=>(byK[g.properties.k]=byK[g.properties.k]||[]).push(g));
+const sfeat=Object.keys(byK).map(k=>({type:"Feature",properties:{k},geometry:tc.merge(st,byK[k])}));
+let sea=ts.topology({s:{type:"FeatureCollection",features:sfeat}}); sea=tsimp.presimplify(sea); sea=tsimp.simplify(sea,tsimp.quantile(sea,0.25)); sea=tc.quantize(sea,1e5);
+fs.writeFileSync("seas.json",JSON.stringify(sea)); console.log("seas bytes",fs.statSync("seas.json").size);
