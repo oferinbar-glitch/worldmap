@@ -348,7 +348,7 @@ function onZoom(){
   }
   gFx.selectAll("circle").attr("r",function(){return (+this.dataset.r)/K;});
   gLbl.selectAll("text").attr("font-size",12/K);
-  if(gStudy){ gStudy.selectAll(".slb.stext").attr("font-size",12.5/K); gStudy.selectAll(".slb.sbadge").attr("transform",function(){ const m=/translate\(([^)]+)\)/.exec(this.getAttribute("transform")); return m?`translate(${m[1]}) scale(${1/K})`:null; }); }
+  if(gStudy){ gStudy.selectAll(".slb.stext").attr("font-size",12.5/K); gStudy.selectAll(".slb.sbadge,.slb.scall").attr("transform",function(){ const m=/translate\(([^)]+)\)/.exec(this.getAttribute("transform")); return m?`translate(${m[1]}) scale(${1/K})`:null; }); }
   if(S&&S.labels){ clearTimeout(window.__dcT); window.__dcT=setTimeout(()=>{ declutter(); layoutStudy(); },90); }
 }
 function applyMark(k){
@@ -681,6 +681,9 @@ function layoutStudy(){
   gStudy.selectAll("*").remove();
   const geo=S.items.filter(id=>isGeo(ITEMS[id])&&FEAT[id]);
   const fs=12.5, small=[], placed=[];
+  // keep names out from under the zoom buttons
+  const mb=document.querySelector(".mapbtns"), mr=$("mapbox").getBoundingClientRect();
+  if(mb&&getComputedStyle(mb).display!=="none"){ const r=mb.getBoundingClientRect(); placed.push([r.left-mr.left-4,r.top-mr.top-4,r.right-mr.left+4,r.bottom-mr.top+4]); }
   const spots=geo.map(id=>[id,labelSpot(id)]).filter(x=>x[1]);
   for(const id of S.items) if(ITEMS[id].kind==="sea"){ const c=SEAF[id.slice(2)].c; spots.push([id,[c[0],c[1],{med:20,carib:14,scs:12,arab:12,bengal:9,japan:8,gom:9,baltic:6,north:6,black:6,red:3,pers:2.5,casp:4}[id.slice(2)]||5]]); }
   spots.sort((a,b)=>b[1][2]-a[1][2]);
@@ -691,11 +694,35 @@ function layoutStudy(){
     if(r*3.6>=w&&r*2>=fs*0.8&&!clash){ placed.push(box); gStudy.append("text").attr("class","slb stext").attr("x",sp[0]).attr("y",sp[1]).attr("font-size",fs/K).text(name); }
     else small.push([id,sp]);
   }
-  small.sort((a,b)=>a[1][0]-b[1][0]||a[1][1]-b[1][1]);
+  // names that don't fit inside: written next to the country with a thin pointer line.
+  // Candidate spots around the country are tried from near to far; the one that overlaps least wins.
   S.studyNum={};
-  small.forEach(([id,sp],i)=>{ const n=i+1; S.studyNum[id]=n;
-    const g=gStudy.append("g").attr("class","slb sbadge").attr("transform",`translate(${sp[0]},${sp[1]}) scale(${1/K})`);
-    g.append("circle").attr("r",9); g.append("text").attr("y",.5).text(n); });
+  const fs2=11.5, dots=small.map(([,sp])=>[curT.applyX(sp[0]),curT.applyY(sp[1])]);
+  const ANG=[0,180,-90,90,-45,-135,45,135,-22,-158,22,158];
+  small.sort((a,b)=>a[1][1]-b[1][1]||a[1][0]-b[1][0]);
+  for(const [id,sp] of small){
+    const name=ITEMS[id].he, w=name.length*fs2*0.56+6, h=fs2+4;
+    const x0=curT.applyX(sp[0]), y0=curT.applyY(sp[1]);
+    let best=null;
+    for(const d of [16,26,38,52,70]) for(const a of ANG){
+      const rad=a*Math.PI/180, ex=x0+Math.cos(rad)*d, ey=y0+Math.sin(rad)*d;
+      const side=Math.cos(rad)>.3?1:Math.cos(rad)<-.3?-1:0;   // label grows away from the country
+      const cx=ex+side*w/2, box=[cx-w/2,ey-h/2,cx+w/2,ey+h/2];
+      let pen=0;
+      for(const q of placed) if(!(box[2]<q[0]||box[0]>q[2]||box[3]<q[1]||box[1]>q[3])) pen+=10;
+      for(const p of dots) if(p[0]>box[0]-3&&p[0]<box[2]+3&&p[1]>box[1]-3&&p[1]<box[3]+3) pen+=4;
+      if(box[0]<4||box[2]>W-4||box[1]<4||box[3]>H-4) pen+=6;
+      pen+=d/40;
+      if(!best||pen<best.pen) best={pen,ex,ey,cx,box,side};
+      if(pen<1) break;
+    }
+    placed.push(best.box);
+    const g=gStudy.append("g").attr("class","slb scall").attr("transform",`translate(${sp[0]},${sp[1]}) scale(${1/K})`);
+    const dx=best.ex-x0, dy=best.ey-y0;
+    g.append("line").attr("x1",0).attr("y1",0).attr("x2",dx).attr("y2",dy);
+    g.append("circle").attr("r",2.6);
+    g.append("text").attr("x",best.cx-x0).attr("y",dy).text(name);
+  }
   renderLegend();
 }
 // sea labels: hide ones that would overlap a bigger one; zooming in reveals them
@@ -713,7 +740,8 @@ function renderLegend(){
   const box=$("chips"); if(!S||!(S.study||S.mode===1)) return;
   if(!S.labels||S.chunk==="s0"){ if(S.study) box.classList.add("hidden"); return; }
   box.classList.remove("hidden"); box.classList.add("legend");
-  box.innerHTML=S.items.map(id=>{ const n=S.studyNum&&S.studyNum[id], c=S.studyCol&&S.studyCol[id]!=null?STUDY_PAL[S.studyCol[id]]:"#cfe3f2";
+  const ord=S.items.slice().sort((a,b)=>ITEMS[a].he.localeCompare(ITEMS[b].he,"he"));
+  box.innerHTML=ord.map(id=>{ const n=S.studyNum&&S.studyNum[id], c=S.studyCol&&S.studyCol[id]!=null?STUDY_PAL[S.studyCol[id]]:"#cfe3f2";
     return `<button data-id="${esc(id)}" class="lg${S.seen&&S.seen[id]?" seen":""}"><i style="background:${c}">${n||""}</i>${esc(ITEMS[id].he)}</button>`; }).join("");
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>{ const id=b.dataset.id; if(S.study) studyFlash(id); else exploreShow(id,true); });
 }
@@ -734,7 +762,7 @@ function exploreSetup(){
   const s0=S.chunk==="s0";
   if(s0){ contColors(true); oceanLabels(true); }
   if(S.study){
-    $("q").textContent="מפת לימוד · "+CH[S.chunk].title; $("qsub").textContent="מספר במפה = שם במקרא. נגיעה בשם מראה איפה זה. בהגדלה נכנסים עוד שמות.";
+    $("q").textContent="מפת לימוד · "+CH[S.chunk].title; $("qsub").textContent="כל השמות על המפה. נגיעה בשם ברשימה (לפי א-ב) מסמנת את המדינה.";
     studyLabels(true); $("act").innerHTML=`<button class="btn navy" id="stdone">סגירה</button>`; $("stdone").onclick=()=>closePlay();
     $("pbar").style.width="100%"; return;
   }
