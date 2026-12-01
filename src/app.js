@@ -610,7 +610,7 @@ function begin(res){
     if(res){ S.queue=res.queue.filter(id=>ITEMS[id]); S.first={...(res.first||{})}; S.answered=res.answered||Object.keys(S.first).length;
       S.misses=res.misses||0; S.redo=(res.redo||[]).slice(); S.phase=res.phase||"main"; S.resumed=true; }
     $("ptitle").textContent=S.title; $("psub").textContent=S.sub;
-    if(S.type==="chunk"||S.type==="study"){
+    if((S.type==="chunk"||S.type==="study")&&S.chunk!=="seaB"){
       const inF=new Set(S.items);
       if(S.chunk!=="s0") for(const k in FEAT){ if(!inF.has(k)) setMark(k,"dim"); }
     }
@@ -639,6 +639,8 @@ const CONT_LBL={eu:[15,51],as:[88,47],af:[19,6],na:[-100,46],sa:[-60,-14],oc:[13
    Atlas style: each country of the round gets its own soft color (neighbours never share one),
    its name is written INSIDE it at the visual centre (pole of inaccessibility). When a name
    doesn't fit at the current zoom, the country gets a number and the name is in the legend below. */
+// seas get shades of blue (they must still read as water); land keeps its normal colour
+const SEA_PAL=["#4f8fc6","#7db6e2","#2f6f9f","#5fa3d6","#3c80b9","#94c6ea","#2a5f8c"];
 const STUDY_PAL=["#f7c59f","#a8dab5","#b9c9f2","#f1df8e","#dcbdf0","#9fd9df","#f4b3c2"];
 let NB=null;
 function neighbours(){
@@ -688,7 +690,7 @@ function studyLabels(on){
   const geo=S.items.filter(id=>isGeo(ITEMS[id])&&FEAT[id]);
   if(geo.length){ const col=studyColors(geo); S.studyCol=col; for(const id of geo) if(FEAT[id].el) FEAT[id].el.style.fill=STUDY_PAL[col[id]]; }
   const seas=S.items.filter(id=>ITEMS[id].kind==="sea");
-  if(seas.length){ S.studyCol=S.studyCol||{}; seas.forEach((id,i)=>{ S.studyCol[id]=i%STUDY_PAL.length; const e=SEAF[id.slice(2)].el; if(e){ e.style.fill=STUDY_PAL[i%STUDY_PAL.length]; e.style.fillOpacity=".75"; } }); }
+  if(seas.length){ S.seaCol=S.seaCol||{}; seas.forEach((id,i)=>{ S.seaCol[id]=SEA_PAL[i%SEA_PAL.length]; const e=SEAF[id.slice(2)].el; if(e){ e.style.fill=S.seaCol[id]; e.style.fillOpacity=".55"; } }); }
   for(const id of S.items){ const it=ITEMS[id];
     if(it.kind==="sea"&&SEAF[id.slice(2)]&&false){ const p=SEAF[id.slice(2)].c; gLbl.append("text").attr("class","clabel sealbl").attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).attr("data-sz",50).text(it.he); } }
   layoutStudy();
@@ -759,7 +761,7 @@ function renderLegend(){
   if(!S.labels||S.chunk==="s0"){ if(S.study) box.classList.add("hidden"); return; }
   box.classList.remove("hidden"); box.classList.add("legend");
   const ord=S.items.slice().sort((a,b)=>ITEMS[a].he.localeCompare(ITEMS[b].he,"he"));
-  box.innerHTML=ord.map(id=>{ const n=S.studyNum&&S.studyNum[id], c=S.studyCol&&S.studyCol[id]!=null?STUDY_PAL[S.studyCol[id]]:"#cfe3f2";
+  box.innerHTML=ord.map(id=>{ const n=S.studyNum&&S.studyNum[id], c=S.seaCol&&S.seaCol[id]?S.seaCol[id]:S.studyCol&&S.studyCol[id]!=null?STUDY_PAL[S.studyCol[id]]:"#cfe3f2";
     return `<button data-id="${esc(id)}" class="lg${S.seen&&S.seen[id]?" seen":""}"><i style="background:${c}">${n||""}</i>${esc(ITEMS[id].he)}</button>`; }).join("");
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>{ const id=b.dataset.id; if(S.study) studyFlash(id); else exploreShow(id,true); });
 }
@@ -780,7 +782,7 @@ function exploreSetup(){
   const s0=S.chunk==="s0";
   if(s0){ contColors(true); oceanLabels(true); }
   if(S.study){
-    $("q").textContent="מפת לימוד · "+CH[S.chunk].title; $("qsub").textContent="כל השמות על המפה. נגיעה בשם ברשימה (לפי א-ב) מסמנת את המדינה.";
+    $("q").textContent="מפת לימוד · "+CH[S.chunk].title; $("qsub").textContent="כל השמות על המפה. נגיעה בשם ברשימה (לפי א-ב) מסמנת אותו על המפה.";
     studyLabels(true); $("act").innerHTML=`<button class="btn navy" id="stdone">סגירה</button>`; $("stdone").onclick=()=>closePlay();
     $("pbar").style.width="100%"; return;
   }
