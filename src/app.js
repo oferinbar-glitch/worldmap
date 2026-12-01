@@ -541,8 +541,20 @@ function shareDaily(key){
   $("cp").onclick=()=>{ const done=()=>$("cp").textContent="✓ הועתק"; try{ navigator.clipboard.writeText(text).then(done,()=>$("cp").textContent="לא הצלחתי להעתיק – סמנו את הטקסט ידנית"); }catch(e){ $("cp").textContent="לא הצלחתי להעתיק – סמנו את הטקסט ידנית"; } };
   $("m0").onclick=closeSheet;
 }
+/* one-off locks of the daily challenge (by date). On her phone the message is shown with a lock;
+   on his phone a button opens it for both (the opening travels through the pair code). */
+const DAILY_LOCKS={"2026-12-01":{her:"ייפתח כששושי בן יחזור מסידורים עם אמא",him:"נעול עד שתחזור מהסידורים עם אמא"}};
+const isHim=()=>partnerName()==="שושי בת";
+function dailyLock(dk){
+  const L=DAILY_LOCKS[dk]; if(!L) return null;
+  if((P.unlock&&P.unlock[dk])||(P.mate&&P.mate.unlock&&P.mate.unlock[dk])) return null;
+  if(P.daily&&P.daily[dk]) return null;
+  return L;
+}
+function openLock(dk){ P.unlock=P.unlock||{}; P.unlock[dk]=1; save(); pairPush(true); renderHome(); }
 function startDaily(res){
   const key=dayKey(); P.daily=P.daily||{};
+  const L=dailyLock(key); if(L&&!res){ toastHome("🔒 "+esc(isHim()?L.him:L.her)); return; }
   if(P.daily[key]&&!res){ shareDaily(key); return; }
   const items=dailyItems(key);
   if(res===undefined&&maybeResume("daily",ss=>ss.items.join()===items.join(),()=>startDaily(null),ss=>startDaily(ss))) return;
@@ -1204,14 +1216,17 @@ function arenaCard(){
   const dk=dayKey(), mine=P.daily&&P.daily[dk], pn=esc(partnerName());
   const paired=!!(window.PWA&&P.pair), m=paired?P.mate:null;
   const [,mo,d]=dk.split("-");
-  let h=`<div class="arena"><div class="arena-h"><span class="ico">${IC.cal}</span><h3>האתגר היומי</h3><span class="datechip">${+d}.${+mo}</span></div>
+  const LK=dailyLock(dk);
+  let h=`<div class="arena${LK?" locked":""}"><div class="arena-h"><span class="ico">${LK?IC.lock:IC.cal}</span><h3>האתגר היומי</h3><span class="datechip">${+d}.${+mo}</span></div>
     <p class="arena-sub">10 מדינות מאירופה, זהות לך ול${pn}</p>
     <div class="lane me"><span class="who">אני</span>${tilesHTML(mine&&mine.grid)}<span class="sc">${mine?mine.score+"<small>/10</small>":"<span class='wait'>עוד לא</span>"}</span></div>`;
   if(m){ const th=m.daily&&m.daily[dk];
     h+=`<div class="lane mate"><span class="who">${pn}</span>${th&&mine?tilesHTML(th.grid):tilesHTML(null,!!th)}<span class="sc">${th&&mine?th.score+"<small>/10</small>":th?"<span class='wait'>שיחק/ה ✓</span>":"<span class='wait'>עוד לא</span>"}</span></div>`;
     if(th&&!mine) h+=`<p class="arena-sub" style="margin:2px 16px 0">התוצאה של ${pn} תיחשף אחרי שתשחק/י</p>`;
   }
-  h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
+  if(LK) h+=`<div class="lockbox"><span class="ico">${IC.lock}</span><span>${esc(isHim()?LK.him:LK.her)}</span></div>
+    <div class="act">${isHim()?`<button class="btn go" id="unlockd">חזרתי – לפתוח לשנינו</button>`:`<button class="linkbtn" id="unlockd">שושי בן חזר? לפתוח</button>`}</div>`;
+  else h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
   if(m){
     let me=0,them=0,tie=0;
     for(const dd in (P.daily||{})){ const t=m.daily&&m.daily[dd]; if(!t) continue; const a=P.daily[dd].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
@@ -1291,6 +1306,7 @@ function renderHome(){
   $("gonext").onclick=()=>go(ns);
   if($("gorev")) $("gorev").onclick=()=>startReview();
   if($("godaily")) $("godaily").onclick=()=>startDaily();
+  if($("unlockd")) $("unlockd").onclick=()=>openLock(dayKey());
   if($("gopair")) $("gopair").onclick=pairSheet;
   if($("goweak")) $("goweak").onclick=()=>startWeak();
   if($("goresume")) $("goresume").onclick=()=>{ const ss=P.session;
@@ -1347,7 +1363,8 @@ function mySummary(){
   const days=Object.keys(P.daily||{}).sort().slice(-60), daily={};
   for(const d of days) daily[d]={score:P.daily[d].score,grid:P.daily[d].grid};
   const ns=nextStep();
-  return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily};
+  const unlock={}; Object.keys(P.unlock||{}).sort().slice(-10).forEach(k=>unlock[k]=1);
+  return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily,unlock};
 }
 let pairPushed="", pairBusy=false, pairT=null;
 async function pairPush(force){
