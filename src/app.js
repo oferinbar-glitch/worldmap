@@ -1241,7 +1241,7 @@ function arenaCard(){
     h+=`<div class="sect"><h4>ראש בראש</h4>`+(tot?`<div class="h2h"><span class="n me">${me}</span><div class="split"><i class="me" style="width:${me/tot*100}%"></i><i class="tie" style="width:${tie/tot*100}%"></i><i class="mate" style="width:${them/tot*100}%"></i></div><span class="n mate">${them}</span></div>
       <div class="h2h-l"><span>אני</span><span>${tie?"תיקו "+tie:""}</span><span>${pn}</span></div>`:`<p class="arena-sub" style="margin:0">עוד אין יום ששניכם שיחקתם. שחקו שניכם היום – והספירה מתחילה.</p>`)+`</div>`;
     const pr=(cls,who,l,k)=>`<div class="prog ${cls}"><span class="who">${who}</span><div class="pbar2"><i style="width:${Math.max(2,l/TOTAL*100)}%"></i></div><span class="v"><b>${l}</b>/${TOTAL} · ${k} בעל פה</span></div>`;
-    h+=`<div class="sect"><h4>התקדמות</h4>${pr("me","אני",learnedCountries(),longTerm())}${pr("mate",pn,m.learned||0,m.longTerm||0)}</div>
+    h+=`<button class="sect sectbtn" id="mateprog"><h4>התקדמות <span class="more">לפירוט ${IC.chev}</span></h4>${pr("me","אני",learnedCountries(),longTerm())}${pr("mate",pn,m.learned||0,m.longTerm||0)}</button>
       <div class="foot2">${pn} עודכן/ה ${agoText(m.updated)}${m.stage?" · עכשיו ב: "+esc(m.stage):""}${m.streak?" · "+m.streak+" ימים ברצף":""}</div>`;
   } else if(paired){
     h+=`<div class="pairinvite"><span class="ico">${IC.users}</span><span>${P.pairErr?esc(P.pairErr)+". ":""}מחכה ש<b>${pn}</b> יתחבר/תתחבר עם הקוד <b style="color:var(--ink)">${esc(P.pair)}</b></span></div>`;
@@ -1315,6 +1315,7 @@ function renderHome(){
   if($("godaily")) $("godaily").onclick=()=>startDaily();
   if($("unlockd")) $("unlockd").onclick=()=>openLock(dayKey());
   if($("gopair")) $("gopair").onclick=pairSheet;
+  if($("mateprog")) $("mateprog").onclick=mateSheet;
   if($("goweak")) $("goweak").onclick=()=>startWeak();
   if($("goresume")) $("goresume").onclick=()=>{ const ss=P.session;
     if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
@@ -1371,7 +1372,11 @@ function mySummary(){
   for(const d of days) daily[d]={score:P.daily[d].score,grid:P.daily[d].grid};
   const ns=nextStep();
   const unlock={}; Object.keys(P.unlock||{}).sort().slice(-10).forEach(k=>unlock[k]=1);
-  return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily,unlock};
+  const chunks={}; for(const k in P.chunks) if(P.chunks[k]) chunks[k]=P.chunks[k];
+  const exams={}; for(const k in P.exams) exams[k]={pass:!!P.exams[k].pass,best:P.exams[k].best||0};
+  const known={}; COUNTRIES.forEach(id=>{ if(P.srs[id]&&P.srs[id].b>=4) known[id]=1; });
+  return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily,unlock,
+    chunks,exams,known,weakN:weakList().length,days:(P.days||[]).length};
 }
 let pairPushed="", pairBusy=false, pairT=null;
 async function pairPush(force){
@@ -1454,6 +1459,29 @@ function streakSheet(){
   const st=streak();
   sheet(`<h2>ימים ברצף · ${st}</h2><p>כמה ימים ברציפות סיימת לפחות סבב אחד – תרגול, חזרה, מבחן או האתגר היומי. יום בלי סבב מאפס את הרצף.</p><p>${st?"כדי לשמור על הרצף – לסיים היום לפחות סבב אחד.":"סיים/י סבב אחד היום כדי להתחיל רצף."}</p><button class="btn sec" id="m0">סגירה</button>`);
   $("m0").onclick=closeSheet;
+}
+/* ---------- the other side's progress, in detail (next to mine) ---------- */
+function mateSheet(){
+  const m=P.mate; if(!m) return; const pn=esc(partnerName());
+  const mc=m.chunks||{}, me=P.chunks||{}, mex=m.exams||{};
+  const dd=(lv,cls)=>`<span class="dots ${cls}">${[1,2,3,4].map(k=>`<i class="${k<=lv?"on":""}"></i>`).join("")}</span>`;
+  const crow=c=>`<div class="mrow"><span class="nm">${esc(c.title)}<small>${c.items.length} ${c.id==="s0"?"פריטים":"מדינות"}</small></span>${dd(mc[c.id]||0,"mate")}${dd(me[c.id]||0,"me")}</div>`;
+  const erow=cont=>{ const e=mex["ex_"+cont], mine=P.exams["ex_"+cont];
+    const f=(x)=>x?(x.pass?`<b style="color:var(--ok)">✓ ${x.best}%</b>`:`${x.best}%`):"–";
+    return `<div class="mrow ex"><span class="nm">מבחן ${CONT[cont]}</span><span class="ev mate">${f(e)}</span><span class="ev me">${f(mine)}</span></div>`; };
+  const tile=(v,l)=>`<div class="mt"><b>${v}</b><span>${l}</span></div>`;
+  let h=`<h2>ההתקדמות של ${pn}</h2><p style="font-size:13.5px;color:var(--muted);margin-bottom:10px">עודכן ${agoText(m.updated)}${m.stage?" · עכשיו ב: "+esc(m.stage):""}</p>
+    <div class="mtiles">${tile((m.learned||0)+"<small>/"+TOTAL+"</small>","מדינות נלמדו")}${tile(m.longTerm||0,"בעל פה")}${tile(m.streak||0,"ימים ברצף")}${tile(m.weakN||0,"בעייתיות")}</div>
+    <div class="mlegend"><span><i style="background:var(--mate)"></i>${pn}</span><span><i style="background:var(--me)"></i>אני</span></div>`;
+  h+=`<h4 class="mh">שלב 0 · יסודות</h4>${crow(CH.s0)}`;
+  h+=`<h4 class="mh">שלב 1 · המדינות המוכרות</h4>`;
+  for(const cont of CONT_ORDER){ h+=`<div class="mcont">${CONT[cont]}</div>`+chunksOf(cont,"K").map(crow).join("")+(hasExam(cont)?erow(cont):""); }
+  h+=`<h4 class="mh">שלב 2 · הקטנות והנידחות</h4>`;
+  for(const cont of CONT_ORDER){ const l=chunksOf(cont,"H"); if(l.length) h+=`<div class="mcont">${CONT[cont]}</div>`+l.map(crow).join(""); }
+  h+=`<h4 class="mh">בונוסים</h4>${crow(CH.seaB)}${crow(CH.ukB)}`;
+  const kn=Object.keys(m.known||{}).filter(id=>ITEMS[id]);
+  h+=`<h4 class="mh">ידועות בעל פה אצל ${pn} (${kn.length})</h4>`+(kn.length?chipList(kn.sort((a,b)=>ITEMS[a].he.localeCompare(ITEMS[b].he,"he"))):`<p style="font-size:13.5px;color:var(--muted)">עוד אין.</p>`);
+  sheet(h+`<div class="gap"></div><button class="btn sec" id="m0">סגירה</button>`); $("m0").onclick=closeSheet;
 }
 function settings(){
   sheet(`<h2>הגדרות וגיבוי</h2>
