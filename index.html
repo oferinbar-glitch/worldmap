@@ -117,6 +117,14 @@ input{font:inherit}
 .sea.ok{fill:rgba(46,157,79,.55)}
 .sea.bad{fill:rgba(217,58,58,.5)}
 .clabel{fill:#1d2a36;font-weight:700;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(255,255,255,.85);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.slb.stext{fill:#14283c;font-weight:600;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.sbadge circle{fill:#14283c;stroke:#fff;stroke-width:1.5px}
+.sbadge text{fill:#fff;font-size:11px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.sbadge{pointer-events:none}
+#chips.legend{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;justify-content:stretch;max-height:170px}
+#chips.legend button{display:flex;align-items:center;gap:7px;background:none;padding:3px 2px;border-radius:8px;text-align:right;font-size:14px}
+#chips.legend button.seen::before{content:none}
+#chips.legend i{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;font-style:normal;font-size:11.5px;font-weight:700;color:#14283c;border:1px solid rgba(20,40,60,.15)}
 .clabel.sealbl{fill:#1f5f8b;font-style:italic}
 .oline{fill:none;stroke:#1f5f8b;stroke-width:1.6px;stroke-dasharray:6 4;stroke-opacity:.75;vector-effect:non-scaling-stroke;pointer-events:none}
 .olabel{fill:#2f6a93;font-weight:700;text-anchor:middle;paint-order:stroke;stroke:rgba(255,255,255,.6);stroke-width:3px;pointer-events:none}
@@ -520,7 +528,7 @@ const svg=d3.select("#map");
 let W=0,H=0,proj,path,zoom,K=1,curT=d3.zoomIdentity;
 const FEAT={};       // key -> {key,type,cont,feature,el,mk,frame:[[x0,y0],[x1,y1]],c:[x,y],size}
 const marks={};      // key -> class
-let G,gLand,gMk,gFx,gLbl,gOL,gOH,gSub;
+let G,gLand,gMk,gFx,gLbl,gOL,gOH,gSub,gStudy;
 function showSubs(on){ if(!gSub) return; gSub.style("display",on?"":"none"); const u=FEAT["United Kingdom"]; if(u&&u.el) u.el.style.visibility=on?"hidden":""; }
 function oceanMark(o,c){ const e=OCEANS[o]&&OCEANS[o].el; if(e) e.setAttribute("class","ohl"+(c?" "+c:"")); }
 function clearOceans(){ for(const o in OCEANS) oceanMark(o,null); }
@@ -651,6 +659,7 @@ function render(){
     }
   }
   for(const o in OCEANS){ const p=proj(OCEANS[o].c); OCEANS[o].p=p; }
+  gStudy=G.append("g"); // study names & numbers: always on top of every map layer
   zoom=d3.zoom().scaleExtent([1,40000]).translateExtent([[S[0][0]-W*.3,S[0][1]-H*.5],[S[1][0]+W*.3,S[1][1]+H*.5]])
     .clickDistance(10).tapDistance(12).on("zoom",ev=>{curT=ev.transform;K=curT.k;G.attr("transform",curT);onZoom();});
   svg.call(zoom).on("dblclick.zoom",null);
@@ -661,14 +670,15 @@ function render(){
 function onZoom(){
   for(const k in FEAT){ const F=FEAT[k]; if(!F.mk) continue;
     const m=marks[k]; const tgt=m==="hl"||m==="ok"||m==="bad"||m==="done"||m==="miss";
-    const show = !(S&&S.chunk==="s0") && m!=="dim" && F.size*K<8 && (K>=2.5 || tgt);
+    const show = !(S&&S.chunk==="s0") && !(S&&S.labels&&S.items.includes(k)) && m!=="dim" && F.size*K<8 && (K>=2.5 || tgt);
     F.mk.style.display=show?"":"none";
     const v=F.mk.childNodes[1], h=F.mk.childNodes[0];
     v.setAttribute("r",(marks[k]==="hl"?6:4.5)/K); h.setAttribute("r",13/K);
   }
   gFx.selectAll("circle").attr("r",function(){return (+this.dataset.r)/K;});
   gLbl.selectAll("text").attr("font-size",12/K);
-  if(S&&S.labels){ clearTimeout(window.__dcT); window.__dcT=setTimeout(declutter,60); }
+  if(gStudy){ gStudy.selectAll(".slb.stext").attr("font-size",12.5/K); gStudy.selectAll(".slb.sbadge").attr("transform",function(){ const m=/translate\(([^)]+)\)/.exec(this.getAttribute("transform")); return m?`translate(${m[1]}) scale(${1/K})`:null; }); }
+  if(S&&S.labels){ clearTimeout(window.__dcT); window.__dcT=setTimeout(()=>{ declutter(); layoutStudy(); },90); }
 }
 function applyMark(k){
   const F=FEAT[k]; if(!F) return; const c=marks[k]||"";
@@ -676,7 +686,7 @@ function applyMark(k){
   if(F.mk) F.mk.setAttribute("class","mk"+(F.type!=="country"?" t":"")+(c?" "+c:""));
 }
 function setMark(k,c){ if(c) marks[k]=c; else delete marks[k]; applyMark(k); }
-function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); clearOceans(); clearSeas(); hideMag(); onZoom(); }
+function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); if(gStudy) gStudy.selectAll("*").remove(); clearOceans(); clearSeas(); hideMag(); onZoom(); }
 let rings=[];
 function drawFx(){
   if(!gFx) return; gFx.selectAll("*").remove();
@@ -745,6 +755,7 @@ function openPlay(){
 function closePlay(){
   try{ if(location.hash==="#play"){ hashSkip=true; history.back(); } }catch(e){}
   S=null; showOceanLines(false); showSubs(false); showSeas(false); clearMarks(); contColors(false); hideTip();
+  for(const k in SEAF){ const e=SEAF[k].el; if(e){ e.style.fill=""; e.style.fillOpacity=""; } }
   $("play").classList.add("hidden"); $("home").classList.remove("hidden"); renderHome();
 }
 function askExit(){
@@ -911,7 +922,7 @@ function begin(res){
     if(res){ S.queue=res.queue.filter(id=>ITEMS[id]); S.first={...(res.first||{})}; S.answered=res.answered||Object.keys(S.first).length;
       S.misses=res.misses||0; S.redo=(res.redo||[]).slice(); S.phase=res.phase||"main"; S.resumed=true; }
     $("ptitle").textContent=S.title; $("psub").textContent=S.sub;
-    if(S.type==="chunk"){
+    if(S.type==="chunk"||S.type==="study"){
       const inF=new Set(S.items);
       if(S.chunk!=="s0") for(const k in FEAT){ if(!inF.has(k)) setMark(k,"dim"); }
     }
@@ -935,19 +946,88 @@ function resetPanel(keepInput){
 /* ---------- explore ---------- */
 const CONT_LBL={eu:[15,51],as:[88,47],af:[19,6],na:[-100,46],sa:[-60,-14],oc:[134,-24],an:[30,-80]};
 // Study map: every name of the round written on the map at once
-function studyLabels(on){
-  if(!gLbl) return; gLbl.selectAll(".clabel").remove(); S.labels=on;
-  if(!on){ if(S.chunk==="s0") oceanLabels(true); return; }
-  if(S.chunk==="s0"){ oceanLabels(true); for(const c in CONT_LBL){ const p=proj(CONT_LBL[c]); gLbl.append("text").attr("class","olabel clabel").attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).style("fill","#1d2a36").text(CONT[c]); } return; }
-  for(const id of S.items){
-    const it=ITEMS[id]; let p=null;
-    if(id==="Russia") p=proj([42,57]); else if(isGeo(it)&&FEAT[id]) p=FEAT[id].c; else if(it.kind==="sea"&&SEAF[id.slice(2)]) p=SEAF[id.slice(2)].c;
-    if(!p) continue;
-    gLbl.append("text").attr("class","clabel"+(it.kind==="sea"?" sealbl":"")).attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).attr("data-sz",isGeo(it)?FEAT[id].size:50).text(it.he);
-  }
-  declutter();
+/* ---------- study map ("מפת לימוד") ----------
+   Atlas style: each country of the round gets its own soft color (neighbours never share one),
+   its name is written INSIDE it at the visual centre (pole of inaccessibility). When a name
+   doesn't fit at the current zoom, the country gets a number and the name is in the legend below. */
+const STUDY_PAL=["#f7c59f","#a8dab5","#b9c9f2","#f1df8e","#dcbdf0","#9fd9df","#f4b3c2"];
+let NB=null;
+function neighbours(){
+  if(NB) return NB; NB={};
+  const geoms=D.topo.objects.w.geometries, nb=topojson.neighbors(geoms);
+  geoms.forEach((g,i)=>{ NB[g.properties.k]=new Set(nb[i].map(j=>geoms[j].properties.k)); });
+  return NB;
 }
-// hide labels that would overlap a bigger country's label; zooming in reveals them
+function segD2(px,py,a,b){ let x=a[0],y=a[1],dx=b[0]-x,dy=b[1]-y; if(dx||dy){ const t=((px-x)*dx+(py-y)*dy)/(dx*dx+dy*dy); if(t>1){x=b[0];y=b[1];} else if(t>0){x+=dx*t;y+=dy*t;} } dx=px-x; dy=py-y; return dx*dx+dy*dy; }
+function polyDist(x,y,rings){ let inside=false,m=Infinity;
+  for(const r of rings) for(let i=0,n=r.length,j=n-1;i<n;j=i++){ const a=r[i],b=r[j];
+    if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) inside=!inside; m=Math.min(m,segD2(x,y,a,b)); }
+  return (inside?1:-1)*Math.sqrt(m); }
+function polylabel(rings){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const p of rings[0]){ if(p[0]<x0)x0=p[0]; if(p[1]<y0)y0=p[1]; if(p[0]>x1)x1=p[0]; if(p[1]>y1)y1=p[1]; }
+  const cs=Math.min(x1-x0,y1-y0); if(!(cs>0)) return [x0,y0,0];
+  const prec=cs/60, mk=(x,y,h)=>{ const d=polyDist(x,y,rings); return {x,y,h,d,max:d+h*Math.SQRT2}; };
+  const cells=[]; for(let x=x0;x<x1;x+=cs) for(let y=y0;y<y1;y+=cs) cells.push(mk(x+cs/2,y+cs/2,cs/2));
+  let best=mk((x0+x1)/2,(y0+y1)/2,0), it=0;
+  while(cells.length&&it++<4000){ cells.sort((a,b)=>a.max-b.max); const c=cells.pop(); if(c.d>best.d) best=c; if(c.max-best.d<=prec) continue;
+    const h=c.h/2; cells.push(mk(c.x-h,c.y-h,h),mk(c.x+h,c.y-h,h),mk(c.x-h,c.y+h,h),mk(c.x+h,c.y+h,h)); }
+  return [best.x,best.y,Math.max(0,best.d)];
+}
+function labelSpot(id){
+  const F=FEAT[id]; if(!F) return null;
+  if(F.spotW===W&&F.spot) return F.spot;
+  let sp;
+  if(id==="Russia"){ const p=proj([45,58]); sp=[p[0],p[1],40]; }
+  else if(!F.feature){ sp=[F.c[0],F.c[1],0]; }
+  else { const mp=polyMain(F.feature.geometry); const rings=mp.coordinates.map(r=>r.map(c=>proj(c)).filter(Boolean)); sp=rings[0]&&rings[0].length>2?polylabel(rings):[F.c[0],F.c[1],0]; }
+  F.spot=sp; F.spotW=W; return sp;
+}
+function studyColors(ids){
+  const nb=neighbours(), col={};
+  const order=ids.slice().sort((a,b)=>((nb[b]&&nb[b].size)||0)-((nb[a]&&nb[a].size)||0));
+  let free=0;
+  for(const id of order){ if(!nb[id]){ col[id]=(free++)%STUDY_PAL.length; continue; }
+    const used=new Set(); nb[id].forEach(n=>{ if(col[n]!=null) used.add(col[n]); });
+    let c=0; while(used.has(c)) c++; col[id]=c%STUDY_PAL.length; }
+  return col;
+}
+function studyLabels(on){
+  if(!gLbl) return; gLbl.selectAll(".clabel").remove(); if(gStudy) gStudy.selectAll("*").remove(); S.labels=on;
+  if(S.chunk!=="s0") for(const id of S.items){ if(FEAT[id]&&FEAT[id].el) FEAT[id].el.style.fill=""; if(ITEMS[id].kind==="sea"){ const e=SEAF[id.slice(2)].el; if(e){ e.style.fill=""; e.style.fillOpacity=""; } } }
+  if(!on){ if(S.chunk==="s0") oceanLabels(true); if(S.study===false) {} renderLegend(); return; }
+  if(S.chunk==="s0"){ oceanLabels(true); for(const c in CONT_LBL){ const p=proj(CONT_LBL[c]); gLbl.append("text").attr("class","olabel clabel").attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).style("fill","#1d2a36").text(CONT[c]); } return; }
+  const geo=S.items.filter(id=>isGeo(ITEMS[id])&&FEAT[id]);
+  if(geo.length){ const col=studyColors(geo); S.studyCol=col; for(const id of geo) if(FEAT[id].el) FEAT[id].el.style.fill=STUDY_PAL[col[id]]; }
+  const seas=S.items.filter(id=>ITEMS[id].kind==="sea");
+  if(seas.length){ S.studyCol=S.studyCol||{}; seas.forEach((id,i)=>{ S.studyCol[id]=i%STUDY_PAL.length; const e=SEAF[id.slice(2)].el; if(e){ e.style.fill=STUDY_PAL[i%STUDY_PAL.length]; e.style.fillOpacity=".75"; } }); }
+  for(const id of S.items){ const it=ITEMS[id];
+    if(it.kind==="sea"&&SEAF[id.slice(2)]&&false){ const p=SEAF[id.slice(2)].c; gLbl.append("text").attr("class","clabel sealbl").attr("x",p[0]).attr("y",p[1]).attr("font-size",12/K).attr("data-sz",50).text(it.he); } }
+  layoutStudy();
+}
+// place names inside countries; numbered markers where the name doesn't fit (recomputed after zoom)
+function layoutStudy(){
+  if(!S||!S.labels||S.chunk==="s0"||!gStudy) return;
+  gStudy.selectAll("*").remove();
+  const geo=S.items.filter(id=>isGeo(ITEMS[id])&&FEAT[id]);
+  const fs=12.5, small=[], placed=[];
+  const spots=geo.map(id=>[id,labelSpot(id)]).filter(x=>x[1]);
+  for(const id of S.items) if(ITEMS[id].kind==="sea"){ const c=SEAF[id.slice(2)].c; spots.push([id,[c[0],c[1],{med:20,carib:14,scs:12,arab:12,bengal:9,japan:8,gom:9,baltic:6,north:6,black:6,red:3,pers:2.5,casp:4}[id.slice(2)]||5]]); }
+  spots.sort((a,b)=>b[1][2]-a[1][2]);
+  for(const [id,sp] of spots){
+    const name=ITEMS[id].he, w=name.length*fs*0.55+4, r=sp[2]*K;
+    const x=curT.applyX(sp[0]), y=curT.applyY(sp[1]), box=[x-w/2,y-fs*0.7,x+w/2,y+fs*0.7];
+    const clash=placed.some(q=>!(box[2]<q[0]||box[0]>q[2]||box[3]<q[1]||box[1]>q[3]));
+    if(r*3.6>=w&&r*2>=fs*0.8&&!clash){ placed.push(box); gStudy.append("text").attr("class","slb stext").attr("x",sp[0]).attr("y",sp[1]).attr("font-size",fs/K).text(name); }
+    else small.push([id,sp]);
+  }
+  small.sort((a,b)=>a[1][0]-b[1][0]||a[1][1]-b[1][1]);
+  S.studyNum={};
+  small.forEach(([id,sp],i)=>{ const n=i+1; S.studyNum[id]=n;
+    const g=gStudy.append("g").attr("class","slb sbadge").attr("transform",`translate(${sp[0]},${sp[1]}) scale(${1/K})`);
+    g.append("circle").attr("r",9); g.append("text").attr("y",.5).text(n); });
+  renderLegend();
+}
+// sea labels: hide ones that would overlap a bigger one; zooming in reveals them
 function declutter(){
   if(!gLbl) return; const placed=[];
   const nodes=gLbl.selectAll(".clabel").nodes().sort((a,b)=>(+b.dataset.sz||0)-(+a.dataset.sz||0));
@@ -958,22 +1038,41 @@ function declutter(){
     n.style.display=hit?"none":""; if(!hit) placed.push(r);
   }
 }
+function renderLegend(){
+  const box=$("chips"); if(!S||!(S.study||S.mode===1)) return;
+  if(!S.labels||S.chunk==="s0"){ if(S.study) box.classList.add("hidden"); return; }
+  box.classList.remove("hidden"); box.classList.add("legend");
+  box.innerHTML=S.items.map(id=>{ const n=S.studyNum&&S.studyNum[id], c=S.studyCol&&S.studyCol[id]!=null?STUDY_PAL[S.studyCol[id]]:"#cfe3f2";
+    return `<button data-id="${esc(id)}" class="lg${S.seen&&S.seen[id]?" seen":""}"><i style="background:${c}">${n||""}</i>${esc(ITEMS[id].he)}</button>`; }).join("");
+  box.querySelectorAll("button").forEach(b=>b.onclick=()=>{ const id=b.dataset.id; if(S.study) studyFlash(id); else exploreShow(id,true); });
+}
+function studyFlash(id){
+  const it=ITEMS[id];
+  if(it.kind==="sea"){ seaMark(id.slice(2),"hl"); setTimeout(()=>seaMark(id.slice(2),null),1400); tip(it.he,1600); return; }
+  const F=FEAT[id]; if(!F) return;
+  setMark(id,"hl"); tip(it.he,1600); setTimeout(()=>{ if(marks[id]==="hl") setMark(id,null); },1400);
+  if(F.size*K<14){ showMag(id); ringAt(F.c,16); setTimeout(()=>{ hideMag(); rings=[]; drawFx(); },2200); }
+  ensureVisible(id);
+}
+function rebuildChips(){
+  const ch=$("chips"); ch.classList.remove("hidden","legend"); ch.innerHTML="";
+  for(const id of S.items){ const b=document.createElement("button"); b.textContent=ITEMS[id].he; b.dataset.id=id; if(S.seen&&S.seen[id]) b.classList.add("seen"); b.onclick=()=>exploreShow(id,true); ch.appendChild(b); }
+}
 function exploreSetup(){
   resetPanel(); S.seen={};
   const s0=S.chunk==="s0";
   if(s0){ contColors(true); oceanLabels(true); }
   if(S.study){
-    $("q").textContent="מפת לימוד"; $("qsub").textContent="כל השמות על המפה. אפשר להגדיל ולהזיז. כשמוכנים – סוגרים וממשיכים לתרגל.";
+    $("q").textContent="מפת לימוד · "+CH[S.chunk].title; $("qsub").textContent="מספר במפה = שם במקרא. נגיעה בשם מראה איפה זה. בהגדלה נכנסים עוד שמות.";
     studyLabels(true); $("act").innerHTML=`<button class="btn navy" id="stdone">סגירה</button>`; $("stdone").onclick=()=>closePlay();
     $("pbar").style.width="100%"; return;
   }
   $("q").textContent=s0?"געו ביבשות ובאוקיינוסים":S.chunk==="ukB"?"געו בכל אחת מארבע הארצות":S.chunk==="seaB"?"געו בכל ים ותכירו אותו":"געו בכל מדינה ותכירו אותה";
   $("qsub").textContent=s0?"נגיעה ביבשה – לאיזו יבשת היא שייכת. נגיעה בים – איזה אוקיינוס. הקווים המקווקווים הם גבולות האוקיינוסים.":"אפשר לגעת במפה או בשמות. שימו לב לשכנות ולצורה.";
-  const ch=$("chips"); ch.classList.remove("hidden"); ch.innerHTML="";
-  for(const id of S.items){ const b=document.createElement("button"); b.textContent=ITEMS[id].he; b.dataset.id=id; b.onclick=()=>exploreShow(id,true); ch.appendChild(b); }
+  rebuildChips();
   $("act").innerHTML=`<div class="links" style="margin:0 0 8px"><button id="lbltog">📖 להציג את כל השמות</button></div><button class="btn" id="exdone" disabled>ראיתי את כולן – לתרגול ←</button>`;
   $("exdone").onclick=()=>finish();
-  $("lbltog").onclick=()=>{ studyLabels(!S.labels); $("lbltog").textContent=S.labels?"📖 להסתיר את השמות":"📖 להציג את כל השמות"; };
+  $("lbltog").onclick=()=>{ studyLabels(!S.labels); if(!S.labels) rebuildChips(); $("lbltog").textContent=S.labels?"📖 להסתיר את השמות":"📖 להציג את כל השמות"; };
   progress();
 }
 function exploreSeen(id){
@@ -983,12 +1082,12 @@ function exploreSeen(id){
 let exHL=[];
 function exploreShow(id,fromChip){
   const it=ITEMS[id];
-  exHL.forEach(k=>setMark(k,S.chunk==="s0"?null:(S.items.includes(k)?"seen":"dim"))); exHL=[]; rings=[]; drawFx();
+  exHL.forEach(k=>setMark(k,S.chunk==="s0"?null:(S.items.includes(k)?(S.labels?null:"seen"):"dim"))); exHL=[]; rings=[]; drawFx();
   if(isGeo(it)){
     setMark(id,"hl"); exHL=[id]; tip(it.he,2200);
     if(FEAT[id].size*K<14){ showMag(id); ringAt(FEAT[id].c,16); } else hideMag();
     if(fromChip) ensureVisible(id);
-    setTimeout(()=>{ if(marks[id]==="hl"&&S&&S.mode===1) setMark(id,"seen"); },1400);
+    setTimeout(()=>{ if(marks[id]==="hl"&&S&&S.mode===1) setMark(id,S.labels?null:"seen"); },1400);
   } else if(it.kind==="cont"){
     for(const k in FEAT) if(FEAT[k].cont===it.cont){ setMark(k,"hl"); exHL.push(k); }
     tip(it.he,2000); setTimeout(()=>{exHL.forEach(k=>setMark(k,null));exHL=[];},1300);
