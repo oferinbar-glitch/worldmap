@@ -419,6 +419,7 @@ const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random(
    instead of closing the app. */
 let hashSkip=false;
 function openPlay(){
+  leavePaneForPlay();
   try{ if(location.hash!=="#play") location.hash="play"; }catch(e){}
   $("home").classList.add("hidden"); $("play").classList.remove("hidden");
   requestAnimationFrame(()=>{ const box=$("mapbox").getBoundingClientRect(); if(Math.abs(box.width-W)>2||Math.abs(box.height-H)>2||!G) render(); });
@@ -1260,42 +1261,22 @@ function chunkRow(c){
   return row(done?"done":av?"avail":"locked", done?"✓":av?"▶":"🔒", c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
 }
 
-function renderHome(){
-  if(!P.name){ onboarding(); }
-  const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
-  const ns=nextStep();
-  let h=`<div class="top">${GLOBE}<div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
-   <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ${IC.chev}</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ${IC.chev}</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ${IC.chev}</span></button></div>
-   <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
-  h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה</button></div>`;
-  const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
-  const standalone=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
-  const notes=[];
-  if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
-    notes.push(note(IC.phone,"var(--navy)","למסך מלא באייפון",`${other?"פתחו את הקישור ב-Safari (לא בכרום), ואז: ":""}כפתור השיתוף, ואז "הוספה למסך הבית". פותחים רק מהאייקון.`)); }
-  if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
-    notes.push(note(IC.mark,"var(--accent)","עצרת באמצע",`${esc(sessionLabel(ss))}, ${done} מתוך ${ss.items.length}`,`<button class="go" id="goresume" style="background:var(--accent)">להמשיך</button>`)); }
-  const wl=weakList();
-  if(wl.length>=3) notes.push(note(IC.target,"var(--bad)","המדינות הבעייתיות",`${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?" ועוד "+(wl.length-3):""}`,`<button class="go" id="goweak" style="background:var(--bad)">לתרגל</button>`));
-  if(due>0&&ns.kind!=="review") notes.push(note(IC.repeat,"var(--me)","חזרה יומית",`${due} פריטים מחכים לחזרה`,`<button class="go" id="gorev" style="background:var(--me)">לחזור</button>`));
-  h+=arenaCard();
-  if(notes.length) h+=`<div class="notes">${notes.join("")}</div>`;
-  // phase 0
-  h+=`<div class="phase"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}${(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })()}</div></div>`;
-  // phase 1
+/* =============================== HOME =============================== */
+/* The home screen is short: header with the three numbers, the next step, and four big cards.
+   Each card opens its own window ("pane") with what used to be one long scroll. */
+function pathHTML(){
+  let h=`<div class="phase" style="margin-top:6px"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}${(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })()}</div></div>`;
   const kTotal=CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0);
   h+=`<div class="phase"><h3>שלב 1 · המדינות המוכרות (${kTotal})</h3><p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
   for(const cont of CONT_ORDER){
     const list=chunksOf(cont,"K"); const n=list.reduce((a,c)=>a+c.items.length,0); const dn=list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
     h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${dn}/${n}</span></div>${list.map(chunkRow).join("")}`;
-    if(hasExam(cont)){ const ex=P.exams["ex_"+cont]; const pass=examPassed(cont), av=examAvail(cont);
-      h+=row(pass?"done":av?"avail":"locked", pass?"✓":av?"🎓":"🔒","מבחן "+CONT[cont], pass?"עבר · שיא "+ex.best+"%":ex?"שיא "+ex.best+"% · צריך 90%":"כל המוכרות של היבשת, בלי רמזים","",`data-exam="${cont}"`); }
+    if(hasExam(cont)) h+=examRow(cont);
     for(const b of CHUNKS.filter(c=>c.cont===cont&&c.tier==="B")){ const done=chunkDone(b.id), av=chunkAvail(b.id);
       h+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
     h+=`</div>`;
   }
   h+=`</div>`;
-  // phase 2
   const hTotal=CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0);
   h+=`<div class="phase"><h3>שלב 2 · הקטנות והנידחות (${hTotal})</h3><p class="sub">מיקרו-מדינות, איים ומובלעות. כל יבשת נפתחת אחרי שסיימתם את המוכרות שלה ועברתם את המבחן.</p>`;
   for(const cont of CONT_ORDER){
@@ -1303,32 +1284,106 @@ function renderHome(){
     h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0)}/${list.reduce((a,c)=>a+c.items.length,0)}</span></div>${list.map(chunkRow).join("")}</div>`;
   }
   h+=`</div>`;
-  // phase 3
-  const w=P.exams.world;
-  h+=`<div class="phase"><h3>שלב 3 · המפה העיוורת</h3><p class="sub">המטרה הסופית: כל העולם, בלי עזרה.</p><div class="cont">
-    ${row(w&&w.pass?"done":allDone()?"avail":"locked", w&&w.pass?"✓":allDone()?"🌍":"🔒","מפה עיוורת – 197 מדינות", w?"שיא "+w.best+"%":"נפתח אחרי שכל החבילות הושלמו","",`data-world="1"`)}
-    ${row(quickAvail()?"avail":"locked", quickAvail()?"⚡":"🔒","מבחן עולמי מהיר", "30 פריטים אקראיים ממה שלמדתם","",`data-quick="1"`)}
-  </div></div>`;
+  h+=`<div class="phase"><h3>שלב 3 · המפה העיוורת</h3><p class="sub">המטרה הסופית: כל העולם, בלי עזרה.</p><div class="cont">${worldRow()}</div></div>`;
+  return h;
+}
+function examRow(cont){ const ex=P.exams["ex_"+cont]; const pass=examPassed(cont), av=examAvail(cont);
+  return row(pass?"done":av?"avail":"locked", pass?"✓":av?"🎓":"🔒","מבחן "+CONT[cont], pass?"עבר · שיא "+ex.best+"%":ex?"שיא "+ex.best+"% · צריך 90%":"כל המוכרות של היבשת, בלי רמזים","",`data-exam="${cont}"`); }
+function worldRow(){ const w=P.exams.world;
+  return row(w&&w.pass?"done":allDone()?"avail":"locked", w&&w.pass?"✓":allDone()?"🌍":"🔒","מפה עיוורת – 197 מדינות", w?"שיא "+w.best+"%":"נפתח אחרי שכל החבילות הושלמו","",`data-world="1"`); }
+function quickRow(){ return row(quickAvail()?"avail":"locked", quickAvail()?"⚡":"🔒","מבחן עולמי מהיר", "30 פריטים אקראיים ממה שלמדתם","",`data-quick="1"`); }
+function practiceHTML(){
+  const due=dueList().length, wl=weakList(), items=[];
+  if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
+    items.push(note(IC.mark,"var(--accent)","עצרת באמצע",`${esc(sessionLabel(ss))}, ${done} מתוך ${ss.items.length}`,`<button class="go" id="goresume" style="background:var(--accent)">להמשיך</button>`)); }
+  items.push(note(IC.repeat,"var(--me)","חזרה יומית",due?`${due} פריטים מחכים לחזרה`:"אין כרגע מה לחזור – הכול בזמן",due?`<button class="go" id="gorev" style="background:var(--me)">לחזור</button>`:""));
+  items.push(note(IC.target,"var(--bad)","המדינות הבעייתיות",wl.length>=3?`${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?" ועוד "+(wl.length-3):""}`:wl.length?`${wl.length} – נפתח מ-3 ומעלה`:"אין כרגע – מה שטועים בו פעמיים נאסף לכאן",wl.length>=3?`<button class="go" id="goweak" style="background:var(--bad)">לתרגל</button>`:""));
+  return `<p class="panelead">מה שכבר למדתם – כדי שלא יישכח.</p><div class="notes" style="margin-top:0">${items.join("")}</div>
+    <div class="phase" style="margin-top:16px"><h3>בדיקה עצמית</h3><div class="cont">${quickRow()}</div></div>`;
+}
+function testsHTML(){
+  let h=`<p class="panelead">מבחן לכל יבשת (90% כדי לעבור), ובסוף – המפה העיוורת של כל העולם.</p><div class="cont">`;
+  for(const cont of CONT_ORDER) if(hasExam(cont)) h+=examRow(cont);
+  h+=`</div><div class="phase" style="margin-top:16px"><h3>כל העולם</h3><div class="cont">${worldRow()}${quickRow()}</div></div>`;
+  return h;
+}
+const PANES={
+  daily:{title:"האתגר היומי",body:()=>arenaCard()||`<p class="panelead">האתגר היומי נפתח אחרי שמסיימים את שלב 0 – יבשות ואוקיינוסים.</p>`},
+  path:{title:"המסלול שלי",body:pathHTML},
+  practice:{title:"חזרה ותרגול",body:practiceHTML},
+  tests:{title:"מבחנים",body:testsHTML}
+};
+let paneOpen=null, paneSkip=false;
+function openPane(k){
+  paneOpen=k; renderPane();
+  $("home").classList.add("hidden"); $("pane").classList.remove("hidden"); $("panebody").scrollTop=0;
+  try{ if(location.hash!=="#pane") location.hash="pane"; }catch(e){}
+}
+function renderPane(){ if(!paneOpen) return; $("panetitle").textContent=PANES[paneOpen].title; $("panebody").innerHTML=`<div class="wrap">${PANES[paneOpen].body()}</div>`; bindAll($("panebody")); }
+function closePane(fromBack){
+  if(!paneOpen) return; paneOpen=null;
+  if(!$("modal").classList.contains("hidden")&&!$("modal").dataset.sticky) closeSheet();
+  $("pane").classList.add("hidden"); $("home").classList.remove("hidden");
+  if(!fromBack){ try{ if(location.hash==="#pane"){ paneSkip=true; history.back(); } }catch(e){} }
+  renderHome();
+}
+// leaving a pane to start a round: drop the pane without a history step, so "back" from the round lands home
+function leavePaneForPlay(){ if(!paneOpen) return; paneOpen=null; $("pane").classList.add("hidden"); try{ if(location.hash==="#pane") history.replaceState(null,"",location.pathname+location.search); }catch(e){} }
+$("paneback").onclick=()=>closePane();
+window.addEventListener("hashchange",()=>{ if(paneSkip){ paneSkip=false; return; } if(paneOpen&&location.hash!=="#pane"&&location.hash!=="#play") closePane(true); });
+
+function resumeSession(){ const ss=P.session; if(!ss) return;
+  if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
+  else if(ss.kind==="review") startReview(ss); else if(ss.kind==="world") startWorld(ss);
+  else if(ss.kind==="weak") startWeak(ss); else if(ss.kind==="daily") startDaily(ss); else startQuick(ss); }
+// one place that wires every button, wherever it is drawn (home or a pane)
+function bindAll(root){
+  const on=(id,f)=>{ const e=root.querySelector("#"+id); if(e) e.onclick=f; };
+  on("gorev",()=>startReview()); on("godaily",()=>startDaily()); on("unlockd",()=>openLock(dayKey()));
+  on("gopair",pairSheet); on("mateprog",mateSheet); on("goweak",()=>startWeak()); on("goresume",resumeSession);
+  root.querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
+  root.querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });
+  root.querySelectorAll("[data-world]").forEach(b=>b.onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 0–2 הושלמו."); startWorld(); });
+  root.querySelectorAll("[data-quick]").forEach(b=>b.onclick=()=>{ if(!quickAvail()) return toastHome("🔒 נפתח אחרי שמסיימים לפחות חבילה אחת של מדינות."); startQuick(); });
+  root.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>openPane(b.dataset.pane));
+}
+function renderHome(){
+  if(!P.name){ onboarding(); }
+  const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
+  const ns=nextStep();
+  let h=`<div class="top">${GLOBE}<div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
+   <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ${IC.chev}</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ${IC.chev}</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ${IC.chev}</span></button></div>
+   <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
+  // the one main action: continue a stopped round, or the next step
+  const ss=P.session&&P.session.queue&&P.session.queue.length?P.session:null;
+  if(ss){ const done=Object.keys(ss.first||{}).length;
+    h+=`<div class="next"><div class="lbl">עצרת באמצע</div><h2>${esc(sessionLabel(ss))}</h2><p>עברת ${done} מתוך ${ss.items.length}. ממשיכים בדיוק מאותה נקודה.</p><button class="btn" id="goresume">להמשיך</button></div>`; }
+  else h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה</button></div>`;
+  // four cards
+  const dk=dayKey(), dr=P.daily&&P.daily[dk], LK=chunkDone("s0")&&dailyLock(dk), m=window.PWA&&P.pair?P.mate:null, mt=m&&m.daily&&m.daily[dk];
+  const dailySub=!chunkDone("s0")?"נפתח אחרי שלב 0":LK?"נעול כרגע":dr?`היום: ${dr.score}/${[...dr.grid].filter(c=>c==="🟩"||c==="🟥").length}`:"עוד לא שיחקת היום";
+  const dailySub2=m?(mt&&dr?`${esc(partnerName())}: ${mt.score}`:mt?`${esc(partnerName())} כבר שיחק/ה`:`${esc(partnerName())}: עוד לא`):"";
+  const pathCur=ss?"":(ns.kind==="chunk"?ns.title:"");
+  const wl=weakList().length;
+  const card=(k,icon,color,title,sub,sub2,badge,hot)=>`<button class="hcard${hot?" hot":""}" data-pane="${k}"><span class="ico" style="background:${color}">${icon}</span><b>${title}</b><span class="s1">${sub}</span>${sub2?`<span class="s2">${sub2}</span>`:""}${badge?`<span class="badge">${badge}</span>`:""}</button>`;
+  h+=`<div class="hgrid">
+    ${card("daily",LK?IC.lock:IC.cal,"var(--ok)","האתגר היומי",dailySub,dailySub2,"",chunkDone("s0")&&!dr&&!LK)}
+    ${card("path",IC.globe,"var(--navy)","המסלול שלי",`${learned}/${TOTAL} מדינות`,pathCur?esc(pathCur):"","")}
+    ${card("practice",IC.repeat,"var(--me)","חזרה ותרגול",due?`${due} לחזרה היום`:"אין חזרות להיום",wl>=3?`${wl} בעייתיות`:"",due?String(due):"",due>0)}
+    ${card("tests",IC.flag,"var(--accent)","מבחנים","מבחני יבשות ומפה עיוורת",(()=>{ const p=CONT_ORDER.filter(c=>hasExam(c)&&examPassed(c)).length; return p?`עברת ${p}`:""; })(),"")}
+  </div>`;
+  const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  const standalone=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+  if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+    h+=`<div class="notes">${note(IC.phone,"var(--navy)","למסך מלא באייפון",`${other?"פתחו את הקישור ב-Safari (לא בכרום), ואז: ":""}כפתור השיתוף, ואז "הוספה למסך הבית". פותחים רק מהאייקון.`)}</div>`; }
   h+=`<p class="foot" id="foot"></p></div>`;
   $("home").innerHTML=h;
   updFoot();
-  $("gonext").onclick=()=>go(ns);
-  if($("gorev")) $("gorev").onclick=()=>startReview();
-  if($("godaily")) $("godaily").onclick=()=>startDaily();
-  if($("unlockd")) $("unlockd").onclick=()=>openLock(dayKey());
-  if($("gopair")) $("gopair").onclick=pairSheet;
-  if($("mateprog")) $("mateprog").onclick=mateSheet;
-  if($("goweak")) $("goweak").onclick=()=>startWeak();
-  if($("goresume")) $("goresume").onclick=()=>{ const ss=P.session;
-    if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
-    else if(ss.kind==="review") startReview(ss); else if(ss.kind==="world") startWorld(ss);
-    else if(ss.kind==="weak") startWeak(ss); else if(ss.kind==="daily") startDaily(ss); else startQuick(ss); };
+  if($("gonext")) $("gonext").onclick=()=>go(ns);
   $("settings").onclick=settings;
   $("st1").onclick=learnedSheet; $("st2").onclick=knownSheet; $("st3").onclick=streakSheet;
-  $("home").querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
-  $("home").querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });
-  $("home").querySelector("[data-world]").onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 0–2 הושלמו."); startWorld(); };
-  $("home").querySelector("[data-quick]").onclick=()=>{ if(!quickAvail()) return toastHome("🔒 נפתח אחרי שמסיימים לפחות חבילה אחת של מדינות."); startQuick(); };
+  bindAll($("home"));
+  if(paneOpen) renderPane();
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
@@ -1536,7 +1591,7 @@ if(VV){ VV.addEventListener("resize",fitVV); VV.addEventListener("scroll",fitVV)
 let rz=null;
 window.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(!$("play").classList.contains("hidden")){ const b=$("mapbox").getBoundingClientRect(); if(Math.abs(b.width-W)>40){ render(); if(curFrame) frameTo(curFrame,true);} } },250); });
 
-try{ if(location.hash==="#play") history.replaceState(null,"",location.pathname+location.search); }catch(e){}
+try{ if(location.hash==="#play"||location.hash==="#pane") history.replaceState(null,"",location.pathname+location.search); }catch(e){}
 renderHome();
 cloudInit();
 pairSync();

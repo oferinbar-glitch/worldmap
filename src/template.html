@@ -311,10 +311,32 @@ body{-webkit-font-smoothing:antialiased}
 .tiles.big i{border-radius:6px}
 .sheet h2{font-weight:700}
 .score{font-weight:800!important;letter-spacing:-1px}
+
+/* home: four cards */
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.hcard{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:right;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 14px 13px;min-height:128px;box-shadow:0 6px 18px rgba(14,42,68,.06)}
+.hcard:active{transform:scale(.98)}
+.hcard .ico{width:40px;height:40px;border-radius:12px;color:#fff;margin-bottom:6px}
+.hcard b{font-size:16.5px;font-weight:700;color:var(--ink)}
+.hcard .s1{font-size:13px;color:var(--muted)}
+.hcard .s2{font-size:12.5px;color:var(--muted);opacity:.85}
+.hcard.hot{border-color:#b9e3c9;box-shadow:0 0 0 2px #d7f0df inset,0 6px 18px rgba(14,42,68,.06)}
+.hcard .badge{position:absolute;top:12px;left:12px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--bad);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+/* panes */
+#pane{background:var(--bg)}
+#panebody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+#pane .phead .iconbtn{font-size:20px}
+.panelead{color:var(--muted);font-size:14px;margin:14px 4px 10px;line-height:1.5}
+#panebody .arena{margin-top:14px}
 </style>
 </head>
 <body>
 <div id="home" class="screen"></div>
+
+<div id="pane" class="screen hidden">
+  <div class="phead"><button class="iconbtn" id="paneback" aria-label="חזרה">→</button><div class="ttl"><b id="panetitle"></b></div></div>
+  <div id="panebody"></div>
+</div>
 
 <div id="play" class="screen hidden">
   <div class="phead">
