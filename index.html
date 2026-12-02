@@ -1702,6 +1702,15 @@ function tilesHTML(grid,locked,big){
   return h+"</div>";
 }
 /* Daily challenge + pair: one "arena" card – both lanes of tiles side by side, then head-to-head and progress */
+/* head to head. The count starts from a fixed score set on 2.12.2026 (שושי בן 2, שושי בת 2084);
+   only days played after that date are added to it. Each phone shows it from its own side. */
+const H2H_FROM="2026-12-02", H2H_BASE={him:2,her:2084};
+function h2hCount(m){
+  const him=isHim(); let me=him?H2H_BASE.him:H2H_BASE.her, them=him?H2H_BASE.her:H2H_BASE.him, tie=0;
+  for(const dd in (P.daily||{})){ if(dd<=H2H_FROM) continue; const t=m&&m.daily&&m.daily[dd]; if(!t) continue;
+    const a=P.daily[dd].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+  return [me,them,tie];
+}
 function arenaCard(){
   if(!chunkDone("s0")) return "";
   const dk=dayKey(), mine=P.daily&&P.daily[dk], pn=esc(partnerName());
@@ -1719,8 +1728,7 @@ function arenaCard(){
     <div class="act">${isHim()?`<button class="btn go" id="unlockd">חזרתי – לפתוח לשנינו</button>`:`<button class="linkbtn" id="unlockd">שושי בן חזר? לפתוח</button>`}</div>`;
   else h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
   if(m){
-    let me=0,them=0,tie=0;
-    for(const dd in (P.daily||{})){ const t=m.daily&&m.daily[dd]; if(!t) continue; const a=P.daily[dd].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+    const [me,them,tie]=h2hCount(m);
     const tot=me+them+tie;
     h+=`<div class="sect"><h4>ראש בראש</h4>`+(tot?`<div class="h2h"><span class="n me">${me}</span><div class="split"><i class="me" style="width:${me/tot*100}%"></i><i class="tie" style="width:${tie/tot*100}%"></i><i class="mate" style="width:${them/tot*100}%"></i></div><span class="n mate">${them}</span></div>
       <div class="h2h-l"><span>אני</span><span>${tie?"תיקו "+tie:""}</span><span>${pn}</span></div>`:`<p class="arena-sub" style="margin:0">עוד אין יום ששניכם שיחקתם. שחקו שניכם היום – והספירה מתחילה.</p>`)+`</div>`;
@@ -2054,8 +2062,7 @@ function mateCard(){
   if(theirs&&mine) today=`היום: <b>${theirs.score}/10</b> <span style="letter-spacing:1px">${esc(theirs.grid)}</span>`;
   else if(theirs) today=`כבר שיחק/ה היום – התוצאה תיחשף אחרי שתשחק/י`;
   else today=`עוד לא שיחק/ה היום`;
-  let me=0,them=0,tie=0;
-  for(const d in (P.daily||{})){ const t=m.daily&&m.daily[d]; if(!t||d===dk&&!(mine&&theirs)) continue; const a=P.daily[d].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+  const [me,them,tie]=h2hCount(m);
   const h2h=(me+them+tie)?`ראש בראש: אני <b>${me}</b> · ${pn} <b>${them}</b>${tie?" · תיקו "+tie:""}`:"ראש בראש: עוד אין ימים משותפים";
   return `<div class="review" style="background:#f3effb;border-color:#d8cdf0;align-items:flex-start"><span style="font-size:24px">👫</span><span class="t" style="line-height:1.55"><b>${pn}</b> <small style="color:#6b7682">· עודכן ${agoText(m.updated)}</small><br>🗓️ ${today}<br>⚔️ ${h2h}<br>🗺️ ${m.learned||0}/${TOTAL} מדינות · ${m.longTerm||0} בעל פה · ${m.streak||0} ימים ברצף<br><small style="color:#6b7682">${esc(m.stage||"")}</small></span></div>`;
 }
