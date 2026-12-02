@@ -99,6 +99,7 @@ async function cloudInit(){
 let P=load()||{name:"",chunks:{},exams:{},srs:{},intro:{},days:[],created:Date.now()};
 function fixP(){ P.chunks=P.chunks||{};P.exams=P.exams||{};P.srs=P.srs||{};P.intro=P.intro||{};P.days=P.days||[];
   // one-time fix: steps that were earned on the same day (old bug) go back to step 1, due tomorrow at the latest
+  P.sessions=P.sessions||{}; if(P.session){ if(P.session.queue&&P.session.queue.length) P.sessions[sessKey(P.session)]=P.session; delete P.session; }
   if(!P.fixSrs1){ for(const id in P.srs){ const s=P.srs[id]; if(s.b>1){ s.b=1; s.d=Math.min(s.d,Date.now()+DAY); } } P.fixSrs1=1; } }
 fixP();
 
@@ -147,8 +148,8 @@ function chunkAvail(id){
   return i===0 || chunkDone(list[i-1].id);
 }
 function lockReason(id){
-  const c=CH[id]; if(!chunkDone("s0")) return "קודם מסיימים את שלב 0 – יבשות ואוקיינוסים.";
-  if(id==="seaB") return "קודם מסיימים את שלב 0.";
+  const c=CH[id]; if(!chunkDone("s0")) return "קודם מסיימים את שלב 1 – יבשות ואוקיינוסים.";
+  if(id==="seaB") return "קודם מסיימים את שלב 1.";
   if(c.tier==="B") return "הבונוס נפתח אחרי שמסיימים את החבילה \"מערב אירופה\" – שם לומדים את בריטניה עצמה.";
   const list=chunksOf(c.cont,c.tier); const i=list.indexOf(c);
   if(c.tier==="H"){
@@ -172,7 +173,7 @@ const mdesc=(m,id)=>id==="s0"?MODES0[m]:MODES[m].d;
 function nextStep(){
   const due=dueList().length;
   if(chunkDone("s0") && due>=8) return {kind:"review",title:"חזרה יומית",why:due+" פריטים שכבר למדתם מחכים לחזרה. עושים אותה קודם – כך הם נשארים בזיכרון לטווח ארוך, ולא נשכחים בזמן שלומדים חדשים."};
-  if(!chunkDone("s0")) return {kind:"chunk",id:"s0",mode:chunkLevel("s0")+1,title:"שלב 0: יבשות ואוקיינוסים",why:"מתחילים בעוגן: 7 יבשות ו-5 אוקיינוסים. כל השאר נתלה על זה. עכשיו: "+MODES[chunkLevel("s0")+1].n+" – "+mdesc(chunkLevel("s0")+1,"s0")+"."};
+  if(!chunkDone("s0")) return {kind:"chunk",id:"s0",mode:chunkLevel("s0")+1,title:"שלב 1: יבשות ואוקיינוסים",why:"מתחילים בעוגן: 7 יבשות ו-5 אוקיינוסים. כל השאר נתלה על זה. עכשיו: "+MODES[chunkLevel("s0")+1].n+" – "+mdesc(chunkLevel("s0")+1,"s0")+"."};
   const inprog=CHUNKS.find(c=>c.id!=="s0"&&c.tier!=="B"&&chunkLevel(c.id)>0&&!chunkDone(c.id)&&chunkAvail(c.id));
   if(inprog) return chunkStep(inprog);
   for(const cont of CONT_ORDER){
@@ -190,7 +191,7 @@ function nextStep(){
 }
 function chunkStep(c,hard){
   const m=chunkLevel(c.id)+1;
-  const ph=hard?"שלב 2 · המדינות הקטנות והנידחות":"שלב 1 · המדינות המוכרות";
+  const ph=hard?"שלב 3 · המדינות הקטנות והנידחות":"שלב 2 · המדינות המוכרות";
   return {kind:"chunk",id:c.id,mode:m,title:c.title,why:ph+" ("+CONT[c.cont]+", "+c.items.length+" מדינות). עכשיו שלב "+m+" מתוך 4: "+MODES[m].n+" – "+MODES[m].d+"."};
 }
 
@@ -433,10 +434,19 @@ function closePlay(){
 function askExit(){
   if(!S||S.finished||S.study){ closePlay(); return; }
   snap();
-  const saving=S.mode!==1&&S.answered>0;
-  sheet(`<h2>לצאת מהתרגול?</h2><p>${saving?"ההתקדמות נשמרה. בפעם הבאה תוכל/י <b>להמשיך מאיפה שעצרת</b> – מהמסך הראשי או כשנכנסים שוב לאותו תרגול.":"עוד לא עניתם על שאלות בסבב הזה."}</p>
-    <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת${saving?" (נשמר)":""}</button>`);
+  if(!S.answered){
+    sheet(`<h2>לצאת מהתרגול?</h2><p>עוד לא עניתם על שאלות בסבב הזה, אז אין מה לשמור.</p>
+      <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת</button>`);
+  } else if(curDoneBefore()){
+    // a topic you already finished: you may keep it for later, or just drop it
+    sheet(`<h2>לצאת מהתרגול?</h2><p><small class="tagdone">כבר עברת נושא זה</small><br>אפשר לשמור ולהמשיך אחר כך מ"חזרה ותרגול", או לסגור את הסבב בלי לשמור.</p>
+      <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת ולשמור</button><div class="gap"></div><button class="btn sec" id="ex3">לצאת בלי לשמור</button>`);
+  } else {
+    sheet(`<h2>לצאת מהתרגול?</h2><p><small class="tagnew">טרם השלמת נושא זה</small><br>ההתקדמות נשמרת. בפעם הבאה ממשיכים מאיפה שעצרת או מתחילים מחדש – מהמסך הראשי או מ"חזרה ותרגול".</p>
+      <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת (נשמר)</button>`);
+  }
   $("ex1").onclick=closeSheet; $("ex2").onclick=()=>{ closeSheet(); snap(); closePlay(); };
+  const x3=$("ex3"); if(x3) x3.onclick=()=>{ closeSheet(); delete P.sessions[sessKey(S)]; save(); S.finished=true; closePlay(); };
 }
 $("quit").onclick=askExit;
 window.addEventListener("hashchange",()=>{
@@ -460,7 +470,7 @@ const INTRO={
   s0m1:["שלב 1 מתוך 4 · חקירה","אין כאן ציון. כל יבשת צבועה בצבע משלה. <b>נגיעה ביבשה</b> מראה לאיזו יבשת היא שייכת, ו<b>נגיעה במים</b> מראה באיזה אוקיינוס אתם. אפשר לגעת גם בשמות שברשימה למטה.<br><br><b>הקווים המקווקווים</b> הם גבולות האוקיינוסים. במים פתוחים אין גבול טבעי, ולכן הגבולות מוסכמים, וכאן הם מוצגים בקירוב:<br>• <b>הדרומי</b> – כל מה שמדרום לקו הרוחב 60°.<br>• <b>הקרח הצפוני</b> – מצפון לחוג הקוטב (66°).<br>• <b>האטלנטי/ההודי</b> – קו האורך שיורד מהכף הדרומי של אפריקה.<br>• <b>ההודי/השקט</b> – קו האורך שיורד מטסמניה, ומצפון לאוסטרליה – דרך אינדונזיה.<br>• <b>האטלנטי/השקט</b> – בדרום, הקו שיורד מכף הורן.<br><br>כשראיתם את כולם – ממשיכים לתרגול."],
   s0m2:["שלב 2 מתוך 4 · זיהוי","יבשת או אוקיינוס ייצבעו <b style='color:#ff7a2f'>בכתום</b>. בוחרים את השם מבין 4 אפשרויות.<br><br>הקווים המקווקווים מראים איפה עובר הגבול בין האוקיינוסים.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
   s0m3:["שלב 3 מתוך 4 · איתור","מקבלים שם, ונוגעים במקום הנכון במפה:<br>• <b>יבשת</b> – נגיעה בכל מקום ביבשה.<br>• <b>אוקיינוס</b> – נגיעה במים, בתוך הקווים המקווקווים של אותו אוקיינוס.<br><br>נגיעה ביבשה כשמחפשים אוקיינוס לא נחשבת כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש."],
-  s0m4:["שלב 4 מתוך 4 · שליפה","יבשת או אוקיינוס מסומנים, ואתם <b>מקלידים את השם מהזיכרון</b>.<br><br>מספיק לכתוב 'השקט' או 'אטלנטי' – לא צריך את המילה 'אוקיינוס'. גם שגיאות כתיב קטנות מתקבלות. 'רמז' מגלה את האות הראשונה, אבל אז זה נחשב כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש.<br><b>כשתעברו:</b> שלב 0 הושלם, ונפתחות המדינות."],
+  s0m4:["שלב 4 מתוך 4 · שליפה","יבשת או אוקיינוס מסומנים, ואתם <b>מקלידים את השם מהזיכרון</b>.<br><br>מספיק לכתוב 'השקט' או 'אטלנטי' – לא צריך את המילה 'אוקיינוס'. גם שגיאות כתיב קטנות מתקבלות. 'רמז' מגלה את האות הראשונה, אבל אז זה נחשב כטעות.<br><br><b>כללי הסבב:</b> טעות – לא ממשיכים עד שעונים נכון (בטעות השנייה על אותה שאלה התשובה מוצגת), והשאלה חוזרת גם בסוף הסבב. 3 טעויות – הסבב מתחיל מחדש.<br><b>כשתעברו:</b> שלב 1 הושלם, ונפתחות המדינות."],
   ukB:["בונוס · ארבע הארצות של בריטניה","<b>הממלכה המאוחדת</b> היא מדינה ריבונית אחת (מושב אחד באו\"ם), שמורכבת מארבע 'ארצות': <b>אנגליה, סקוטלנד, ויילס וצפון אירלנד</b>.<br><br><b>למה זה חשוב?</b><br>• <b>כדורגל ורוגבי:</b> לכל אחת נבחרת משלה. ההתאחדויות שלהן קדמו לפיפ\"א, ולכן הן שמרו על מעמד נפרד – ולכן במונדיאל וביורו רואים את אנגליה, סקוטלנד וויילס כנבחרות נפרדות.<br>• <b>פוליטיקה:</b> לסקוטלנד, לוויילס ולצפון אירלנד יש פרלמנט או אספה משלהן. בסקוטלנד נערך משאל עם על עצמאות ב-2014, והגבול בצפון אירלנד היה אחת הסוגיות הקשות בברקזיט.<br>• <b>מלכודת נפוצה:</b> 'בריטניה הגדולה' היא <i>האי</i> – אנגליה, סקוטלנד וויילס. הממלכה המאוחדת כוללת גם את צפון אירלנד.<br><br>הבונוס לא נספר בהתקדמות ולא במבחנים. עובר את אותם 4 שלבים כמו כל חבילה."],
   seaB:["בונוס · ימים מרכזיים","13 הימים והמפרצים שמופיעים כמעט בכל מפה עיוורת: <b>התיכון, האדום, השחור, הכספי, הקריבי, הבלטי, הצפוני, ים סין הדרומי, ים יפן, מפרץ מקסיקו, המפרץ הפרסי, הים הערבי ומפרץ בנגל</b>.<br><br>כל ים מסומן בקו מקווקו דק. כמו האוקיינוסים, גם הגבול של ים במים פתוחים הוא מוסכם – למשל הים הערבי ומפרץ בנגל הם חלקים מהאוקיינוס ההודי. <b>הים הכספי</b> הוא בעצם אגם סגור, אבל נקרא 'ים'.<br><br>בונוס – לא נספר בהתקדמות. אותם 4 שלבים כמו כל חבילה."],
   weak:["המדינות הבעייתיות","כאן נאספות המדינות שטעית בהן <b>לפחות פעמיים</b> – בכל סוגי התרגול והמבחנים. מדינה יוצאת מהרשימה אחרי <b>3 תשובות נכונות ברצף</b>.<br><br>איתור ושליפה בערבוב, עם אותם כללים כמו בתרגול: טעות – לא ממשיכים עד שעונים נכון, והשאלה חוזרת בסוף."],
@@ -479,30 +489,49 @@ function showIntro(key,force){
 }
 
 /* ---------- stop in the middle, continue later ----------
-   The running round is saved after every question (P.session). Starting the same round again
+   The running round is saved after every question (P.sessions, one per round). Starting the same round again
    asks whether to continue where you stopped or start over. */
+function sessKey(o){ const k=o.kind||o.type; return k==="chunk"?"chunk:"+o.chunk+":"+o.mode:k==="exam"?"exam:"+o.cont:k; }
 function snap(){
   if(!S||!S.started||S.finished||S.mode===1||!S.queue) return;
+  const key=sessKey(S);
   const q=(S.curDone||!S.cur)?S.queue.slice():[S.cur,...S.queue];
-  if(!q.length) return;
-  P.session={kind:S.type,chunk:S.chunk||null,mode:S.mode||null,cont:S.cont||null,items:S.items.slice(),queue:q,
+  // nothing answered yet, or nothing left: there is nothing to come back to
+  if(!q.length||!S.answered){ if(P.sessions[key]){ delete P.sessions[key]; save(); } return; }
+  P.sessions[key]={kind:S.type,chunk:S.chunk||null,mode:S.type==="chunk"?S.mode:null,cont:S.cont||null,items:S.items.slice(),queue:q,
     first:{...S.first},misses:S.misses||0,redo:(S.redo||[]).slice(),phase:S.phase||"main",answered:S.answered||0,t:Date.now()};
   save();
 }
-function dropSession(){ if(P.session){ delete P.session; save(); } }
+function dropSession(ss){ const k=sessKey(ss); if(P.sessions[k]){ delete P.sessions[k]; save(); } }
+/* every stopped round, newest first. A stopped daily challenge of another day is gone. */
+function sessionList(){
+  const dk=dayKey(); let ch=false;
+  for(const k in P.sessions){ const ss=P.sessions[k];
+    if(!ss||!ss.queue||!ss.queue.length||(ss.kind==="daily"&&ss.items.join()!==dailyItems(dk).join())){ delete P.sessions[k]; ch=true; } }
+  if(ch) save();
+  return Object.values(P.sessions).sort((a,b)=>(b.t||0)-(a.t||0));
+}
+/* "already done" = the topic was completed before (this round is a replay), or it is a review-type round */
+function sessionDoneBefore(ss){
+  if(ss.kind==="chunk") return chunkLevel(ss.chunk)>=ss.mode;
+  if(ss.kind==="exam") return examPassed(ss.cont);
+  if(ss.kind==="world") return !!(P.exams.world&&P.exams.world.pass);
+  return ss.kind==="review"||ss.kind==="weak"||ss.kind==="quick";
+}
+function curDoneBefore(){ return !!S&&sessionDoneBefore({kind:S.type,chunk:S.chunk,mode:S.mode,cont:S.cont}); }
 function sessionLabel(ss){
   if(ss.kind==="chunk"&&CH[ss.chunk]) return CH[ss.chunk].title+" · "+MODES[ss.mode].n;
   if(ss.kind==="exam") return "מבחן "+CONT[ss.cont];
   return {review:"חזרה יומית",world:"המפה העיוורת",quick:"מבחן עולמי מהיר",weak:"המדינות הבעייתיות",daily:"האתגר היומי"}[ss.kind]||"תרגול";
 }
 function maybeResume(kind,match,fresh,resume){
-  const ss=P.session;
-  if(!(ss&&ss.kind===kind&&match(ss)&&ss.queue&&ss.queue.length)) return false;
+  const ss=sessionList().find(x=>x.kind===kind&&match(x));
+  if(!ss) return false;
   const done=Object.keys(ss.first||{}).length, tot=ss.items.length;
   sheet(`<div class="big">🔖</div><h2 style="text-align:center">להמשיך מאיפה שעצרת?</h2><p style="text-align:center">${esc(sessionLabel(ss))}<br>עברת ${done} מתוך ${tot}${ss.misses?" · "+ss.misses+(ss.misses===1?" טעות":" טעויות"):""}</p>
     <button class="btn" id="rs1">להמשיך מאיפה שעצרתי</button><div class="gap"></div><button class="btn sec" id="rs2">להתחיל מההתחלה</button>`);
   $("rs1").onclick=()=>{ closeSheet(); resume(ss); };
-  $("rs2").onclick=()=>{ closeSheet(); dropSession(); fresh(); };
+  $("rs2").onclick=()=>{ closeSheet(); dropSession(ss); fresh(); };
   return true;
 }
 function startStudy(id){
@@ -1115,7 +1144,7 @@ function advance(){
   askNext();
 }
 function finish(){
-  S.finished=true; markDay(); if(P.session&&P.session.kind===S.type) delete P.session;
+  S.finished=true; markDay(); delete P.sessions[sessKey(S)];
   const total=S.total; const correct=Object.values(S.first).filter(Boolean).length;
   const wrongIds=Object.keys(S.first).filter(k=>!S.first[k]);
   const pct=S.mode===1?100:Math.round(correct/total*100);
@@ -1135,7 +1164,7 @@ function finish(){
   } else if(S.type==="exam"){
     pass=pct>=90; const key="ex_"+S.cont; const prev=P.exams[key]||{};
     P.exams[key]={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
-    html=pass?`<div class="big">🎓</div><p class="score">${pct}%</p><h2 style="text-align:center">עברתם את מבחן ${CONT[S.cont]}!</h2><p>נפתחו המדינות הקטנות והנידחות של ${CONT[S.cont]} (שלב 2). אפשר להמשיך ליבשת הבאה או אליהן – ההמלצה: קודם כל היבשות במוכרות.</p>${mistakes}`
+    html=pass?`<div class="big">🎓</div><p class="score">${pct}%</p><h2 style="text-align:center">עברתם את מבחן ${CONT[S.cont]}!</h2><p>נפתחו המדינות הקטנות והנידחות של ${CONT[S.cont]} (שלב 3). אפשר להמשיך ליבשת הבאה או אליהן – ההמלצה: קודם כל היבשות במוכרות.</p>${mistakes}`
       :`<div class="big">📚</div><p class="score">${pct}%</p><h2 style="text-align:center">עוד לא – צריך 90%</h2><p>הטעויות כבר נכנסו לחזרה של מחר. מומלץ לחזור על החבילות שבהן נפלתם (אפשר לבחור שלב 'שליפה' בכל חבילה), ואז לנסות שוב.</p>${mistakes}`;
   } else if(S.type==="daily"){
     const grid=S.items.map(id=>S.first[id]?"🟩":"🟥").join("");
@@ -1261,30 +1290,102 @@ function chunkRow(c){
   return row(done?"done":av?"avail":"locked", done?"✓":av?"▶":"🔒", c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
 }
 
+/* animated globe in the header (Lottie). Loaded after the first paint from two side files,
+   kept as one element that moves into the header on every redraw, paused when not on screen.
+   If the files cannot load, the old line globe is drawn instead. */
+const GLOBE_HOST=document.createElement("div"); GLOBE_HOST.className="globe-host"; GLOBE_HOST.setAttribute("aria-hidden","true");
+let globeAnim=null, globeState=0; // 0 idle, 1 loading, 2 ready, 3 failed
+function globeFail(){ globeState=3; GLOBE_HOST.className="globe"; GLOBE_HOST.innerHTML=GLOBE; const sv=GLOBE_HOST.firstChild; if(sv){ GLOBE_HOST.replaceWith(sv); } }
+function loadGlobe(){
+  if(globeState) return; globeState=1;
+  const go=()=>{ try{
+      globeAnim=lottie.loadAnimation({container:GLOBE_HOST,renderer:"canvas",loop:true,autoplay:false,path:"globe.json",rendererSettings:{clearCanvas:true,preserveAspectRatio:"xMidYMid meet"}});
+      globeAnim.addEventListener("DOMLoaded",()=>{ globeState=2; globeTick(); });
+      globeAnim.addEventListener("data_failed",globeFail);
+    }catch(e){ globeFail(); } };
+  if(window.lottie) return go();
+  const sc=document.createElement("script"); sc.src="lottie.min.js"; sc.async=true; sc.onload=go; sc.onerror=globeFail; document.head.appendChild(sc);
+  setTimeout(()=>{ if(globeState===1&&!globeAnim) globeFail(); },15000);
+}
+function globeTick(){
+  if(globeState!==2||!globeAnim) return;
+  const vis=!$("home").classList.contains("hidden")&&document.visibilityState!=="hidden"&&GLOBE_HOST.isConnected;
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches){ globeAnim.goToAndStop(30,true); return; }
+  if(vis) globeAnim.play(); else globeAnim.pause();
+}
+function mountGlobe(){
+  const row=$("home").querySelector(".top-row"); if(!row) return;
+  if(globeState===3){ row.insertAdjacentHTML("afterbegin",GLOBE); return; }
+  row.insertBefore(GLOBE_HOST,row.firstChild);
+  if(!globeState) setTimeout(loadGlobe,300); else globeTick();
+}
+document.addEventListener("visibilitychange",()=>globeTick());
+new MutationObserver(()=>globeTick()).observe($("home"),{attributes:true,attributeFilter:["class"]});
+
 /* =============================== HOME =============================== */
 /* The home screen is short: header with the three numbers, the next step, and four big cards.
    Each card opens its own window ("pane") with what used to be one long scroll. */
+/* "My path": every phase is a group that opens and closes. Closed, it shows a short line per inner task.
+   Phase 2 is split again by continent. What is open is remembered while the app is open. */
+const OPEN={};
+function focusLoc(){
+  if(!chunkDone("s0")) return {ph:1};
+  const inprog=CHUNKS.find(c=>c.id!=="s0"&&c.tier!=="B"&&chunkLevel(c.id)>0&&!chunkDone(c.id)&&chunkAvail(c.id));
+  if(inprog) return {ph:inprog.tier==="H"?3:2,cont:inprog.cont};
+  for(const cont of CONT_ORDER){ if(chunksOf(cont,"K").some(x=>!chunkDone(x.id))||(hasExam(cont)&&!examPassed(cont))) return {ph:2,cont}; }
+  for(const cont of CONT_ORDER){ if(chunksOf(cont,"H").some(x=>!chunkDone(x.id))) return {ph:3,cont}; }
+  return {ph:4};
+}
+function isOpen(k,def){ return k in OPEN?OPEN[k]:def; }
+function grp(k,def,cls,head,sum,body){
+  const op=isOpen(k,def);
+  return `<div class="grp ${cls}${op?" open":""}" data-grp="${k}"><button class="grp-h" data-tog="1" aria-expanded="${op}">${head}<span class="chv">${IC.chev}</span></button><div class="grp-sum">${sum}</div><div class="grp-b">${body}</div></div>`;
+}
+function phaseHead(n,name,sub,cnt){ return `<span class="pn">${n}</span><span class="gt"><b>שלב ${n} · ${name}</b><small>${sub}</small></span>${cnt?`<span class="gc">${cnt}</span>`:""}`; }
+function sumLine(name,right,sw){ return `<div class="sl">${sw?`<span class="sw" style="background:${sw}"></span>`:""}<span class="sn">${name}</span>${right}</div>`; }
+function miniBar(d,n,color){ return `<span class="mb"><i style="width:${n?d/n*100:0}%;background:${color||"var(--ok)"}"></i></span><span class="mv">${d}/${n}</span>`; }
+function examGlyph(cont){ return `<span class="eg ${examPassed(cont)?"ok":examAvail(cont)?"av":"lk"}">מבחן${examPassed(cont)?" ✓":""}</span>`; }
 function pathHTML(){
-  let h=`<div class="phase" style="margin-top:6px"><h3>שלב 0 · יסודות</h3><p class="sub">7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.</p><div class="cont">${chunkRow(CH.s0)}${(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })()}</div></div>`;
+  const F=focusLoc();
   const kTotal=CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0);
-  h+=`<div class="phase"><h3>שלב 1 · המדינות המוכרות (${kTotal})</h3><p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
+  const hTotal=CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0);
+  const sumItems=t=>CHUNKS.filter(c=>c.tier===t&&chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
+  // phase 1
+  const seaRow=(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })();
+  let h=grp("p1",F.ph===1,"ph",phaseHead(1,"יסודות","7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.",chunkDone("s0")?"✓":`${chunkLevel("s0")}/4`),
+    sumLine("יבשות ואוקיינוסים",dots("s0"))+sumLine("בונוס: ימים מרכזיים",dots("seaB")),
+    `<div class="cont">${chunkRow(CH.s0)}${seaRow}</div>`);
+  // phase 2, by continent
+  let sum2="", body2=`<p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
   for(const cont of CONT_ORDER){
     const list=chunksOf(cont,"K"); const n=list.reduce((a,c)=>a+c.items.length,0); const dn=list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
-    h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${dn}/${n}</span></div>${list.map(chunkRow).join("")}`;
-    if(hasExam(cont)) h+=examRow(cont);
-    for(const b of CHUNKS.filter(c=>c.cont===cont&&c.tier==="B")){ const done=chunkDone(b.id), av=chunkAvail(b.id);
-      h+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
-    h+=`</div>`;
+    sum2+=sumLine(CONT[cont],miniBar(dn,n,CONT_COLOR[cont])+(hasExam(cont)?examGlyph(cont):`<span class="eg"></span>`),CONT_COLOR[cont]);
+    const bon=CHUNKS.filter(c=>c.cont===cont&&c.tier==="B");
+    let csum=list.map(c=>sumLine(c.title,dots(c.id))).join("");
+    if(hasExam(cont)){ const ex=P.exams["ex_"+cont]; csum+=sumLine("מבחן "+CONT[cont],`<span class="st">${examPassed(cont)?"עבר ✓":examAvail(cont)?(ex?"שיא "+ex.best+"%":"פתוח"):"נעול"}</span>`); }
+    for(const b of bon) csum+=sumLine(b.title,dots(b.id));
+    let cb=list.map(chunkRow).join("");
+    if(hasExam(cont)) cb+=examRow(cont);
+    for(const b of bon){ const done=chunkDone(b.id), av=chunkAvail(b.id);
+      cb+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
+    body2+=grp("c2_"+cont,F.ph===2&&F.cont===cont,"cont sub",
+      `<span class="sw" style="background:${CONT_COLOR[cont]}"></span><span class="gt"><b>${CONT[cont]}</b></span><span class="gc">${dn}/${n}</span>`,csum,cb);
   }
-  h+=`</div>`;
-  const hTotal=CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0);
-  h+=`<div class="phase"><h3>שלב 2 · הקטנות והנידחות (${hTotal})</h3><p class="sub">מיקרו-מדינות, איים ומובלעות. כל יבשת נפתחת אחרי שסיימתם את המוכרות שלה ועברתם את המבחן.</p>`;
+  h+=grp("p2",F.ph===2,"ph",phaseHead(2,"המדינות המוכרות",`${kTotal} מדינות, יבשת אחרי יבשת`,`${sumItems("K")}/${kTotal}`),sum2,body2);
+  // phase 3: few chunks, all open inside
+  let sum3="", body3=`<p class="sub">מיקרו-מדינות, איים ומובלעות. כל יבשת נפתחת אחרי שסיימתם את המוכרות שלה ועברתם את המבחן.</p>`;
   for(const cont of CONT_ORDER){
     const list=chunksOf(cont,"H"); if(!list.length) continue;
-    h+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0)}/${list.reduce((a,c)=>a+c.items.length,0)}</span></div>${list.map(chunkRow).join("")}</div>`;
+    const n=list.reduce((a,c)=>a+c.items.length,0), dn=list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
+    sum3+=sumLine(CONT[cont],miniBar(dn,n,CONT_COLOR[cont]),CONT_COLOR[cont]);
+    body3+=`<div class="cont"><div class="cont-h"><span class="sw" style="background:${CONT_COLOR[cont]}"></span>${CONT[cont]}<span class="cnt">${dn}/${n}</span></div>${list.map(chunkRow).join("")}</div>`;
   }
-  h+=`</div>`;
-  h+=`<div class="phase"><h3>שלב 3 · המפה העיוורת</h3><p class="sub">המטרה הסופית: כל העולם, בלי עזרה.</p><div class="cont">${worldRow()}</div></div>`;
+  h+=grp("p3",F.ph===3,"ph",phaseHead(3,"הקטנות והנידחות",`${hTotal} מיקרו-מדינות, איים ומובלעות`,`${sumItems("H")}/${hTotal}`),sum3,body3);
+  // phase 4
+  const w=P.exams.world;
+  h+=grp("p4",F.ph===4,"ph",phaseHead(4,"המפה העיוורת","המטרה הסופית: כל העולם, בלי עזרה.",w&&w.pass?"✓":""),
+    sumLine("מפה עיוורת – 197 מדינות",`<span class="st">${w&&w.pass?"עבר · שיא "+w.best+"%":allDone()?(w?"שיא "+w.best+"%":"פתוח"):"נעול"}</span>`),
+    `<div class="cont">${worldRow()}</div>`);
   return h;
 }
 function examRow(cont){ const ex=P.exams["ex_"+cont]; const pass=examPassed(cont), av=examAvail(cont);
@@ -1292,13 +1393,19 @@ function examRow(cont){ const ex=P.exams["ex_"+cont]; const pass=examPassed(cont
 function worldRow(){ const w=P.exams.world;
   return row(w&&w.pass?"done":allDone()?"avail":"locked", w&&w.pass?"✓":allDone()?"🌍":"🔒","מפה עיוורת – 197 מדינות", w?"שיא "+w.best+"%":"נפתח אחרי שכל החבילות הושלמו","",`data-world="1"`); }
 function quickRow(){ return row(quickAvail()?"avail":"locked", quickAvail()?"⚡":"🔒","מבחן עולמי מהיר", "30 פריטים אקראיים ממה שלמדתם","",`data-quick="1"`); }
+function stoppedHTML(){
+  const list=sessionList(); if(!list.length) return "";
+  return `<div class="phase" style="margin-top:6px"><h3>עצרת באמצע <span class="hcnt">${list.length}</span></h3><div class="cont">${list.map(ss=>{
+    const k=esc(sessKey(ss)), done=Object.keys(ss.first||{}).length, old=sessionDoneBefore(ss);
+    return `<div class="stop"><div class="stop-t"><b>${esc(sessionLabel(ss))}</b><small>${done} מתוך ${ss.items.length}${ss.misses?" · "+ss.misses+(ss.misses===1?" טעות":" טעויות"):""} · ${agoText(ss.t)}</small>
+      <small class="${old?"tagdone":"tagnew"}">${old?"כבר עברת נושא זה":"טרם השלמת נושא זה"}</small></div>
+      <div class="stop-b"><button class="go" data-sres="${k}">להמשיך</button>${old?`<button class="ghost" data-sclose="${k}">לסגור</button>`:`<button class="ghost" data-srestart="${k}">מההתחלה</button>`}</div></div>`; }).join("")}</div></div>`;
+}
 function practiceHTML(){
   const due=dueList().length, wl=weakList(), items=[];
-  if(P.session&&P.session.queue&&P.session.queue.length){ const ss=P.session; const done=Object.keys(ss.first||{}).length;
-    items.push(note(IC.mark,"var(--accent)","עצרת באמצע",`${esc(sessionLabel(ss))}, ${done} מתוך ${ss.items.length}`,`<button class="go" id="goresume" style="background:var(--accent)">להמשיך</button>`)); }
   items.push(note(IC.repeat,"var(--me)","חזרה יומית",due?`${due} פריטים מחכים לחזרה`:"אין כרגע מה לחזור – הכול בזמן",due?`<button class="go" id="gorev" style="background:var(--me)">לחזור</button>`:""));
   items.push(note(IC.target,"var(--bad)","המדינות הבעייתיות",wl.length>=3?`${wl.slice(0,3).map(id=>esc(ITEMS[id].he)).join(", ")}${wl.length>3?" ועוד "+(wl.length-3):""}`:wl.length?`${wl.length} – נפתח מ-3 ומעלה`:"אין כרגע – מה שטועים בו פעמיים נאסף לכאן",wl.length>=3?`<button class="go" id="goweak" style="background:var(--bad)">לתרגל</button>`:""));
-  return `<p class="panelead">מה שכבר למדתם – כדי שלא יישכח.</p><div class="notes" style="margin-top:0">${items.join("")}</div>
+  return `<p class="panelead">מה שכבר למדתם – כדי שלא יישכח.</p>${stoppedHTML()}<div class="notes" style="margin-top:${sessionList().length?16:0}px">${items.join("")}</div>
     <div class="phase" style="margin-top:16px"><h3>בדיקה עצמית</h3><div class="cont">${quickRow()}</div></div>`;
 }
 function testsHTML(){
@@ -1308,7 +1415,7 @@ function testsHTML(){
   return h;
 }
 const PANES={
-  daily:{title:"האתגר היומי",body:()=>arenaCard()||`<p class="panelead">האתגר היומי נפתח אחרי שמסיימים את שלב 0 – יבשות ואוקיינוסים.</p>`},
+  daily:{title:"האתגר היומי",body:()=>arenaCard()||`<p class="panelead">האתגר היומי נפתח אחרי שמסיימים את שלב 1 – יבשות ואוקיינוסים.</p>`},
   path:{title:"המסלול שלי",body:pathHTML},
   practice:{title:"חזרה ותרגול",body:practiceHTML},
   tests:{title:"מבחנים",body:testsHTML}
@@ -1332,36 +1439,45 @@ function leavePaneForPlay(){ if(!paneOpen) return; paneOpen=null; $("pane").clas
 $("paneback").onclick=()=>closePane();
 window.addEventListener("hashchange",()=>{ if(paneSkip){ paneSkip=false; return; } if(paneOpen&&location.hash!=="#pane"&&location.hash!=="#play") closePane(true); });
 
-function resumeSession(){ const ss=P.session; if(!ss) return;
+function resumeSession(ss){ if(!ss) return;
   if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,ss); else if(ss.kind==="exam") startExam(ss.cont,ss);
   else if(ss.kind==="review") startReview(ss); else if(ss.kind==="world") startWorld(ss);
   else if(ss.kind==="weak") startWeak(ss); else if(ss.kind==="daily") startDaily(ss); else startQuick(ss); }
+function restartSession(ss){ if(!ss) return; dropSession(ss);
+  if(ss.kind==="chunk") startChunk(ss.chunk,ss.mode,null); else if(ss.kind==="exam") startExam(ss.cont,null);
+  else if(ss.kind==="review") startReview(null); else if(ss.kind==="world") startWorld(null);
+  else if(ss.kind==="weak") startWeak(null); else if(ss.kind==="daily") startDaily(null); else startQuick(null); }
+function homeSession(){ return sessionList().find(ss=>!sessionDoneBefore(ss))||null; }
 // one place that wires every button, wherever it is drawn (home or a pane)
 function bindAll(root){
   const on=(id,f)=>{ const e=root.querySelector("#"+id); if(e) e.onclick=f; };
   on("gorev",()=>startReview()); on("godaily",()=>startDaily()); on("unlockd",()=>openLock(dayKey()));
-  on("gopair",pairSheet); on("mateprog",mateSheet); on("goweak",()=>startWeak()); on("goresume",resumeSession);
+  on("gopair",pairSheet); on("mateprog",mateSheet); on("goweak",()=>startWeak()); on("goresume",()=>resumeSession(homeSession()));
   root.querySelectorAll("[data-chunk]").forEach(b=>b.onclick=()=>{ const id=b.dataset.chunk; if(!chunkAvail(id)) return toastHome("🔒 "+lockReason(id)); chunkSheet(id); });
   root.querySelectorAll("[data-exam]").forEach(b=>b.onclick=()=>{ const c=b.dataset.exam; if(!examAvail(c)) return toastHome("🔒 המבחן נפתח אחרי שמסיימים את כל החבילות המוכרות של "+CONT[c]+"."); startExam(c); });
-  root.querySelectorAll("[data-world]").forEach(b=>b.onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 0–2 הושלמו."); startWorld(); });
+  root.querySelectorAll("[data-world]").forEach(b=>b.onclick=()=>{ if(!allDone()) return toastHome("🔒 המפה העיוורת נפתחת אחרי שכל החבילות בשלבים 1–3 הושלמו."); startWorld(); });
   root.querySelectorAll("[data-quick]").forEach(b=>b.onclick=()=>{ if(!quickAvail()) return toastHome("🔒 נפתח אחרי שמסיימים לפחות חבילה אחת של מדינות."); startQuick(); });
+  root.querySelectorAll("[data-sres]").forEach(b=>b.onclick=()=>resumeSession(P.sessions[b.dataset.sres]));
+  root.querySelectorAll("[data-srestart]").forEach(b=>b.onclick=()=>restartSession(P.sessions[b.dataset.srestart]));
+  root.querySelectorAll("[data-sclose]").forEach(b=>b.onclick=()=>{ const ss=P.sessions[b.dataset.sclose]; if(!ss) return; dropSession(ss); renderPane(); });
+  root.querySelectorAll("[data-tog]").forEach(b=>b.onclick=()=>{ const g=b.closest("[data-grp]"); const k=g.dataset.grp; const op=!g.classList.contains("open"); g.classList.toggle("open",op); OPEN[k]=op; b.setAttribute("aria-expanded",op); });
   root.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>openPane(b.dataset.pane));
 }
 function renderHome(){
   if(!P.name){ onboarding(); }
   const learned=learnedCountries(), lt=longTerm(), due=dueList().length, st=streak();
   const ns=nextStep();
-  let h=`<div class="top">${GLOBE}<div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
+  let h=`<div class="top"><div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
    <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ${IC.chev}</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ${IC.chev}</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ${IC.chev}</span></button></div>
    <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
   // the one main action: continue a stopped round, or the next step
-  const ss=P.session&&P.session.queue&&P.session.queue.length?P.session:null;
+  const ss=homeSession(), nStop=sessionList().length;
   if(ss){ const done=Object.keys(ss.first||{}).length;
     h+=`<div class="next"><div class="lbl">עצרת באמצע</div><h2>${esc(sessionLabel(ss))}</h2><p>עברת ${done} מתוך ${ss.items.length}. ממשיכים בדיוק מאותה נקודה.</p><button class="btn" id="goresume">להמשיך</button></div>`; }
   else h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה</button></div>`;
   // four cards
   const dk=dayKey(), dr=P.daily&&P.daily[dk], LK=chunkDone("s0")&&dailyLock(dk), m=window.PWA&&P.pair?P.mate:null, mt=m&&m.daily&&m.daily[dk];
-  const dailySub=!chunkDone("s0")?"נפתח אחרי שלב 0":LK?"נעול כרגע":dr?`היום: ${dr.score}/${[...dr.grid].filter(c=>c==="🟩"||c==="🟥").length}`:"עוד לא שיחקת היום";
+  const dailySub=!chunkDone("s0")?"נפתח אחרי שלב 1":LK?"נעול כרגע":dr?`היום: ${dr.score}/${[...dr.grid].filter(c=>c==="🟩"||c==="🟥").length}`:"עוד לא שיחקת היום";
   const dailySub2=m?(mt&&dr?`${esc(partnerName())}: ${mt.score}`:mt?`${esc(partnerName())} כבר שיחק/ה`:`${esc(partnerName())}: עוד לא`):"";
   const pathCur=ss?"":(ns.kind==="chunk"?ns.title:"");
   const wl=weakList().length;
@@ -1369,7 +1485,7 @@ function renderHome(){
   h+=`<div class="hgrid">
     ${card("daily",LK?IC.lock:IC.cal,"var(--ok)","האתגר היומי",dailySub,dailySub2,"",chunkDone("s0")&&!dr&&!LK)}
     ${card("path",IC.globe,"var(--navy)","המסלול שלי",`${learned}/${TOTAL} מדינות`,pathCur?esc(pathCur):"","")}
-    ${card("practice",IC.repeat,"var(--me)","חזרה ותרגול",due?`${due} לחזרה היום`:"אין חזרות להיום",wl>=3?`${wl} בעייתיות`:"",due?String(due):"",due>0)}
+    ${card("practice",IC.repeat,"var(--me)","חזרה ותרגול",due?`${due} לחזרה היום`:"אין חזרות להיום",[nStop?`${nStop} ${nStop===1?"סבב עצור":"סבבים עצורים"}`:"",wl>=3?`${wl} בעייתיות`:""].filter(Boolean).join(" · "),due?String(due):"",due>0)}
     ${card("tests",IC.flag,"var(--accent)","מבחנים","מבחני יבשות ומפה עיוורת",(()=>{ const p=CONT_ORDER.filter(c=>hasExam(c)&&examPassed(c)).length; return p?`עברת ${p}`:""; })(),"")}
   </div>`;
   const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
@@ -1377,7 +1493,7 @@ function renderHome(){
   if(window.PWA&&iOS&&!standalone){ const other=/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
     h+=`<div class="notes">${note(IC.phone,"var(--navy)","למסך מלא באייפון",`${other?"פתחו את הקישור ב-Safari (לא בכרום), ואז: ":""}כפתור השיתוף, ואז "הוספה למסך הבית". פותחים רק מהאייקון.`)}</div>`; }
   h+=`<p class="foot" id="foot"></p></div>`;
-  $("home").innerHTML=h;
+  $("home").innerHTML=h; mountGlobe();
   updFoot();
   if($("gonext")) $("gonext").onclick=()=>go(ns);
   $("settings").onclick=settings;
@@ -1392,10 +1508,10 @@ function onboarding(){
   sheet(`<div class="big">🗺️</div><h2>בואו נלמד לקרוא מפה עיוורת</h2>
   <p>המטרה: להסתכל על מפת עולם בלי שמות, ולדעת מה כל דבר. כך זה עובד:</p>
   <ul>
-   <li><b>שלב 0</b> – יבשות ואוקיינוסים. 10 דקות.</li>
-   <li><b>שלב 1</b> – ${CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0)} המדינות המוכרות, יבשת אחרי יבשת, בחבילות קטנות לפי אזור.</li>
-   <li><b>שלב 2</b> – ${CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0)} הקטנות והנידחות: מיקרו-מדינות, איים, מובלעות.</li>
-   <li><b>שלב 3</b> – המפה העיוורת: כל העולם, בלי עזרה.</li>
+   <li><b>שלב 1</b> – יבשות ואוקיינוסים. 10 דקות.</li>
+   <li><b>שלב 2</b> – ${CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0)} המדינות המוכרות, יבשת אחרי יבשת, בחבילות קטנות לפי אזור.</li>
+   <li><b>שלב 3</b> – ${CHUNKS.filter(c=>c.tier==="H").reduce((a,c)=>a+c.items.length,0)} הקטנות והנידחות: מיקרו-מדינות, איים, מובלעות.</li>
+   <li><b>שלב 4</b> – המפה העיוורת: כל העולם, בלי עזרה.</li>
   </ul>
   <p>כל חבילה עוברת 4 שלבים, מהקל לקשה: <b>חקירה ← זיהוי ← איתור ← שליפה</b>. וחזרה יומית קצרה דואגת שמה שלמדתם לא יישכח.</p>
   <p>אתם לא צריכים לזכור את כל זה – במסך הראשי תמיד יחכה לכם <b>"הצעד הבא"</b>.</p>
@@ -1530,10 +1646,10 @@ function mateSheet(){
   let h=`<h2>ההתקדמות של ${pn}</h2><p style="font-size:13.5px;color:var(--muted);margin-bottom:10px">עודכן ${agoText(m.updated)}${m.stage?" · עכשיו ב: "+esc(m.stage):""}</p>
     <div class="mtiles">${tile((m.learned||0)+"<small>/"+TOTAL+"</small>","מדינות נלמדו")}${tile(m.longTerm||0,"בעל פה")}${tile(m.streak||0,"ימים ברצף")}${tile(m.weakN||0,"בעייתיות")}</div>
     <div class="mlegend"><span><i style="background:var(--mate)"></i>${pn}</span><span><i style="background:var(--me)"></i>אני</span></div>`;
-  h+=`<h4 class="mh">שלב 0 · יסודות</h4>${crow(CH.s0)}`;
-  h+=`<h4 class="mh">שלב 1 · המדינות המוכרות</h4>`;
+  h+=`<h4 class="mh">שלב 1 · יסודות</h4>${crow(CH.s0)}`;
+  h+=`<h4 class="mh">שלב 2 · המדינות המוכרות</h4>`;
   for(const cont of CONT_ORDER){ h+=`<div class="mcont">${CONT[cont]}</div>`+chunksOf(cont,"K").map(crow).join("")+(hasExam(cont)?erow(cont):""); }
-  h+=`<h4 class="mh">שלב 2 · הקטנות והנידחות</h4>`;
+  h+=`<h4 class="mh">שלב 3 · הקטנות והנידחות</h4>`;
   for(const cont of CONT_ORDER){ const l=chunksOf(cont,"H"); if(l.length) h+=`<div class="mcont">${CONT[cont]}</div>`+l.map(crow).join(""); }
   h+=`<h4 class="mh">בונוסים</h4>${crow(CH.seaB)}${crow(CH.ukB)}`;
   const kn=Object.keys(m.known||{}).filter(id=>ITEMS[id]);
