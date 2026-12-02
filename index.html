@@ -366,11 +366,23 @@ body{-webkit-font-smoothing:antialiased}
 .sl .eg.ok{background:#dff3e5;color:var(--ok)}
 .sl .eg.av{background:#ffe9df;color:var(--accent)}
 .sl .eg.lk{background:#eef1f4;color:#a3adb6}
-.grp.sub{margin-bottom:8px}
-.grp.sub>.grp-h{padding:12px 14px;gap:10px}
-.grp.sub>.grp-h .sw{width:12px;height:12px;border-radius:4px;flex:none}
-.grp.sub>.grp-h .gt b{font-size:15px}
-.grp.sub>.grp-sum{padding:0 14px 11px}
+.grp.ph:not(.open)>.grp-sum:empty{display:none}
+.csecs{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.grp.csec+.grp.csec{border-top:1px solid var(--line)}
+.grp.csec>.grp-h{padding:12px 14px;gap:10px;align-items:flex-start}
+.grp.csec>.grp-h .sw{width:12px;height:12px;border-radius:4px;flex:none;margin-top:5px}
+.grp.csec>.grp-h .gt b{font-size:15px;font-weight:600}
+.grp.csec>.grp-h .gt small{font-size:12.5px;margin-top:5px;line-height:1.35}
+.grp.csec>.grp-h .gt small.okt{color:var(--ok);font-weight:600}
+.grp.csec>.grp-h .gc{margin-top:1px;width:48px;text-align:left}
+.grp.csec>.grp-h .chv{margin-top:-1px}
+.grp.csec>.grp-sum{display:none}
+.cbar{display:block;height:5px;border-radius:3px;background:#e7ebef;overflow:hidden;margin-top:6px}
+.cbar i{display:block;height:100%;border-radius:3px;min-width:0}
+.grp.csec.open{background:#f7f9fb}
+.grp.csec.open>.grp-h{background:#fff}
+.grp.csec>.grp-b .row{background:#fff}
+.sl .st.okt,.st.okt{color:var(--ok);font-weight:600}
 /* stopped rounds */
 .hcnt{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:#fff;font-size:12.5px;vertical-align:2px;margin-inline-start:4px}
 .stop{display:flex;align-items:center;gap:10px;padding:12px 14px}
@@ -1785,6 +1797,20 @@ function phaseHead(n,name,sub,cnt){ return `<span class="pn">${n}</span><span cl
 function sumLine(name,right,sw){ return `<div class="sl">${sw?`<span class="sw" style="background:${sw}"></span>`:""}<span class="sn">${name}</span>${right}</div>`; }
 function miniBar(d,n,color){ return `<span class="mb"><i style="width:${n?d/n*100:0}%;background:${color||"var(--ok)"}"></i></span><span class="mv">${d}/${n}</span>`; }
 function examGlyph(cont){ return `<span class="eg ${examPassed(cont)?"ok":examAvail(cont)?"av":"lk"}">מבחן${examPassed(cont)?" ✓":""}</span>`; }
+function chunkStatus(id){ const lv=chunkLevel(id);
+  return lv>=4?`<span class="st okt">הושלם ✓</span>`:lv>0?`<span class="st">עכשיו: ${MODES[lv+1].n} · ${lv} מתוך 4</span>`:`<span class="st">${chunkAvail(id)?"עוד לא התחלתם":"נעול"}</span>`; }
+/* one short line per continent: how many packs are done, what is next, and the exam */
+function contStatus(cont,list){
+  const N=list.length, nd=list.filter(c=>chunkDone(c.id)).length;
+  if(nd===N){
+    if(!hasExam(cont)) return ["הושלם ✓",true];
+    if(examPassed(cont)) return ["הושלם · המבחן עבר ✓",true];
+    const ex=P.exams["ex_"+cont]; return [ex?`נשאר המבחן · שיא ${ex.best}%, צריך 90%`:"כל החבילות הושלמו · נשאר המבחן",false];
+  }
+  const cur=list.find(c=>!chunkDone(c.id)&&chunkLevel(c.id)>0&&chunkAvail(c.id))||list.find(c=>!chunkDone(c.id)&&chunkAvail(c.id));
+  if(!nd&&!(cur&&chunkLevel(cur.id)>0)) return [cur?"עוד לא התחלתם":"נעול",false];
+  return [`${nd} מתוך ${N} חבילות`+(cur?` · עכשיו: ${cur.title}`:""),false];
+}
 function pathHTML(){
   const F=focusLoc();
   const kTotal=CHUNKS.filter(c=>c.tier==="K").reduce((a,c)=>a+c.items.length,0);
@@ -1793,24 +1819,23 @@ function pathHTML(){
   // phase 1
   const seaRow=(()=>{ const b=CH.seaB, done=chunkDone("seaB"), av=chunkAvail("seaB"); return row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "13 ימים ומפרצים · בונוס, לא נספר בהתקדמות", dots("seaB"), `data-chunk="seaB"`); })();
   let h=grp("p1",F.ph===1,"ph",phaseHead(1,"יסודות","7 יבשות ו-5 אוקיינוסים. עוגן לכל השאר.",chunkDone("s0")?"✓":`${chunkLevel("s0")}/4`),
-    sumLine("יבשות ואוקיינוסים",dots("s0"))+sumLine("בונוס: ימים מרכזיים",dots("seaB")),
+    sumLine("יבשות ואוקיינוסים",chunkStatus("s0"))+sumLine("בונוס: ימים מרכזיים",chunkStatus("seaB")),
     `<div class="cont">${chunkRow(CH.s0)}${seaRow}</div>`);
   // phase 2, by continent
-  let sum2="", body2=`<p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
+  let sum2="", secs="", body2=`<p class="sub">יבשת אחרי יבשת, בחבילות קטנות לפי אזור. כל חבילה: חקירה ← זיהוי ← איתור ← שליפה.</p>`;
   for(const cont of CONT_ORDER){
     const list=chunksOf(cont,"K"); const n=list.reduce((a,c)=>a+c.items.length,0); const dn=list.filter(c=>chunkDone(c.id)).reduce((a,c)=>a+c.items.length,0);
     sum2+=sumLine(CONT[cont],miniBar(dn,n,CONT_COLOR[cont])+(hasExam(cont)?examGlyph(cont):`<span class="eg"></span>`),CONT_COLOR[cont]);
     const bon=CHUNKS.filter(c=>c.cont===cont&&c.tier==="B");
-    let csum=list.map(c=>sumLine(c.title,dots(c.id))).join("");
-    if(hasExam(cont)){ const ex=P.exams["ex_"+cont]; csum+=sumLine("מבחן "+CONT[cont],`<span class="st">${examPassed(cont)?"עבר ✓":examAvail(cont)?(ex?"שיא "+ex.best+"%":"פתוח"):"נעול"}</span>`); }
-    for(const b of bon) csum+=sumLine(b.title,dots(b.id));
     let cb=list.map(chunkRow).join("");
     if(hasExam(cont)) cb+=examRow(cont);
     for(const b of bon){ const done=chunkDone(b.id), av=chunkAvail(b.id);
       cb+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
-    body2+=grp("c2_"+cont,F.ph===2&&F.cont===cont,"cont sub",
-      `<span class="sw" style="background:${CONT_COLOR[cont]}"></span><span class="gt"><b>${CONT[cont]}</b></span><span class="gc">${dn}/${n}</span>`,csum,cb);
+    const [stx,sok]=contStatus(cont,list);
+    secs+=grp("c2_"+cont,F.ph===2&&F.cont===cont,"csec",
+      `<span class="sw" style="background:${CONT_COLOR[cont]}"></span><span class="gt"><b>${CONT[cont]}</b><span class="cbar"><i style="width:${n?dn/n*100:0}%;background:${CONT_COLOR[cont]}"></i></span><small class="${sok?"okt":""}">${stx}</small></span><span class="gc">${dn}/${n}</span>`,"",cb);
   }
+  body2+=`<div class="csecs">${secs}</div>`;
   h+=grp("p2",F.ph===2,"ph",phaseHead(2,"המדינות המוכרות",`${kTotal} מדינות, יבשת אחרי יבשת`,`${sumItems("K")}/${kTotal}`),sum2,body2);
   // phase 3: few chunks, all open inside
   let sum3="", body3=`<p class="sub">מיקרו-מדינות, איים ומובלעות. כל יבשת נפתחת אחרי שסיימתם את המוכרות שלה ועברתם את המבחן.</p>`;
