@@ -401,6 +401,15 @@ body{-webkit-font-smoothing:antialiased}
 .top-row .globe-host canvas{width:100%!important;height:100%!important;display:block}
 .top-row .hello{flex:1;min-width:0}
 .top-row>.globe{position:static;width:46px;height:46px;opacity:.5;flex:none}
+
+/* backup line in the header */
+.bkline{display:flex;align-items:center;gap:6px;margin-top:10px;color:rgba(255,255,255,.72);font-size:12.5px;padding:2px 0;text-align:right}
+.bkline svg{width:16px;height:16px;flex:none}
+/* phase title row of "my path": a slightly different shade from the details below it */
+.grp.ph>.grp-h{background:#eef3f8}
+.grp.ph.open>.grp-h{border-bottom:1px solid var(--line)}
+.grp.ph>.grp-sum{padding-top:12px}
+.grp.ph.open>.grp-b{padding-top:10px}
 </style>
 </head>
 <body>
@@ -911,6 +920,10 @@ window.addEventListener("hashchange",()=>{
 });
 // app sent to background / closed: make sure the round is saved
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ snap(); pairPush(); } else pairSync(); });
+/* a new day (midnight) brings a new daily challenge: redraw the home screen when the date changes */
+let lastDay=dayKey();
+function dayWatch(){ const d=dayKey(); if(d!==lastDay){ lastDay=d; if(!$("home").classList.contains("hidden")&&$("modal").classList.contains("hidden")) renderHome(); else if(!$("pane").classList.contains("hidden")) renderPane(); } }
+setInterval(dayWatch,30000); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") dayWatch(); });
 window.addEventListener("pagehide",()=>snap());
 $("phelp").onclick=()=>{ if(S&&S.introKey) showIntro(S.introKey,true); };
 
@@ -999,21 +1012,44 @@ function startWeak(res){
   begin(res);
 }
 /* daily challenge: the same 10 countries for everyone on the same date (seeded, no server) */
-// Daily challenge pool – for now Europe's well-known countries only (no micro-states, no UK parts)
-// Daily challenge setup: which packs, how many questions, what kind of question, and the note shown at the start
-const DAILY_CHUNKS=["eu1","eu2","eu3","eu4","as1","as2","as3"];
-const DAILY_N=12, DAILY_MODE=2; // 2 = the country is coloured, choose its name out of 4
-const DAILY_DESC="מאירופה ואסיה";
-const DAILY_NOTE="בגלל ששושי בת תותחית וזריזה, תבחנו רק עד איפה ששושי בן הספיק";
+/* Daily challenge. A new one every day at midnight (local date). About 12 countries, the country is
+   coloured and you choose its name out of 4. Only countries from packs that BOTH of you finished
+   (all 4 steps). The day's list of packs is fixed by whoever starts first and travels through the
+   pair code, so both phones get the same 12. Days played before 5.12.2026 keep the old list. */
+const DAILY_LEGACY=["eu1","eu2","eu3","eu4","as1","as2","as3"], DAILY_NEW_FROM="2026-12-05";
+const DAILY_N=12, DAILY_MODE=2, DAILY_MIN=4;
 // how the partner is called in the challenge: on the iPhone "שושי בן", elsewhere "שושי בת" (editable in ⚙)
 function partnerName(){ if(P.partner) return P.partner; const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); return iOS?"שושי בן":"שושי בת"; }
 function dayKey(d){ d=d||new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
-function dailyItems(key){
-  let h=2166136261; for(const ch of "worldmap-eu-as:"+key){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); }
+function bothDone(id){ if(!chunkDone(id)) return false; const m=pairOn()&&P.mate; return !m||((m.chunks||{})[id]||0)>=4; }
+function dailyPoolNow(){ return CHUNKS.filter(c=>(c.tier==="K"||c.tier==="H")&&bothDone(c.id)).map(c=>c.id); }
+function legacyDay(dk){
+  if(dk>DAILY_NEW_FROM) return false; if(dk<DAILY_NEW_FROM) return true;
+  const mine=P.daily&&P.daily[dk], th=P.mate&&P.mate.daily&&P.mate.daily[dk];
+  return !!((mine&&!mine.v)||(th&&!th.v));
+}
+/* which packs today's challenge uses: fixed (mine or my partner's) or what both finished right now */
+function dailyChunks(dk){
+  dk=dk||dayKey();
+  if(legacyDay(dk)) return DAILY_LEGACY;
+  if(P.dpool&&P.dpool.day===dk) return P.dpool.chunks.split(",").filter(Boolean);
+  const md=P.mate&&P.mate.dpool; if(pairOn()&&md&&md.day===dk) return md.chunks.split(",").filter(Boolean);
+  return dailyPoolNow();
+}
+function fixDailyPool(dk){ if(legacyDay(dk)||(P.dpool&&P.dpool.day===dk)) return; P.dpool={day:dk,chunks:dailyChunks(dk).join(",")}; save(); }
+function dailyItems(key,chunks){
+  chunks=(chunks||dailyChunks(key)).filter(id=>CH[id]);
+  let h=2166136261; for(const ch of "worldmap-eu-as:"+key+(legacyDay(key)?"":":"+chunks.join(","))){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); }
   let a=h>>>0; const rnd=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
-  const pool=DAILY_CHUNKS.flatMap(id=>CH[id].items).sort();
-  const out=[]; while(out.length<DAILY_N){ const x=pool[Math.floor(rnd()*pool.length)]; if(!out.includes(x)) out.push(x); }
+  const pool=chunks.flatMap(id=>CH[id].items).sort(), n=Math.min(DAILY_N,pool.length);
+  if(pool.length<DAILY_MIN) return [];
+  const out=[]; while(out.length<n){ const x=pool[Math.floor(rnd()*pool.length)]; if(!out.includes(x)) out.push(x); }
   return out;
+}
+/* short description of where today's countries come from */
+function dailyDesc(chunks){
+  const byC={}; for(const id of chunks){ const c=CH[id]; (byC[c.cont]=byC[c.cont]||[]).push(c); }
+  return CONT_ORDER.filter(c=>byC[c]).map(c=>{ const all=chunksOf(c,"K").concat(chunksOf(c,"H")); return byC[c].length===all.length?CONT[c]+" כולה":byC[c].map(x=>x.title).join(", "); }).join(" · ");
 }
 function dailyText(key,r){
   const [y,m,d]=key.split("-"); const link=window.PWA?"\n"+location.origin+location.pathname:"";
@@ -1038,14 +1074,21 @@ function dailyLock(dk){
   return L;
 }
 function openLock(dk){ P.unlock=P.unlock||{}; P.unlock[dk]=1; save(); pairPush(true); renderHome(); }
-function startDaily(res){
+let dailyPulling=false;
+async function startDaily(res){
   const key=dayKey(); P.daily=P.daily||{};
   const L=dailyLock(key); if(L&&!res){ toastHome("🔒 "+esc(isHim()?L.him:L.her)); return; }
   if(P.daily[key]&&!res){ shareDaily(key); return; }
-  const items=dailyItems(key);
+  // before fixing today's list, get the partner's latest (maybe they already started today)
+  if(!res&&pairOn()&&!(P.dpool&&P.dpool.day===key)&&!dailyPulling){ dailyPulling=true; await Promise.race([pairPull(),new Promise(r=>setTimeout(r,2500))]); dailyPulling=false; }
+  const chunks=res&&res.dchunks?res.dchunks:dailyChunks(key);
+  const items=res&&res.items?res.items:dailyItems(key,chunks);
+  if(!items.length){ toastHome(`האתגר נפתח כשיש לפחות אזור אחד ש${pairOn()&&P.mate?"שניכם סיימתם":"סיימת"} בו את כל 4 השלבים.`); return; }
   if(res===undefined&&maybeResume("daily",ss=>ss.items.join()===items.join(),()=>startDaily(null),ss=>startDaily(ss))) return;
-  S={type:"daily",items,dayKey:key,fixedOrder:true,title:"האתגר היומי",sub:DAILY_N+" מדינות · זהות לך ול"+partnerName(),oneShot:true,modes:[DAILY_MODE],introKey:null,note:DAILY_NOTE,
-     distractPool:DAILY_CHUNKS.flatMap(id=>CH[id].items),frame:null,perItemFrame:true,persistMarks:true};
+  fixDailyPool(key); pairPush(true);
+  const note=legacyDay(key)?null:`${items.length} מדינות, רק מאזורים ש${pairOn()&&P.mate?"שניכם סיימתם":"סיימת"} בהם את כל 4 השלבים`;
+  S={type:"daily",items,dayKey:key,fixedOrder:true,title:"האתגר היומי",sub:items.length+" מדינות · זהות לך ול"+partnerName(),oneShot:true,modes:[DAILY_MODE],introKey:null,note,noteSub:dailyDesc(chunks),
+     distractPool:chunks.flatMap(id=>CH[id].items),frame:null,perItemFrame:true,persistMarks:true};
   begin(res);
 }
 function startChunk(id,mode,res){
@@ -1103,7 +1146,7 @@ function begin(res){
     // the panel (keyboard, options) is in place now: frame again for the real map height
     requestAnimationFrame(()=>{ if(syncH()&&!S.perItemFrame){ frameTo(S.frame,true); if(S.cur&&ITEMS[S.cur]&&isGeo(ITEMS[S.cur])&&(S.qmode===2||S.qmode===4)) ensureVisible(S.cur,true); } });
     if(res) tip("ממשיכים מאיפה שעצרת",1800); else if(S.introKey) showIntro(S.introKey);
-    else if(S.note){ sheet(`<div class="big">🗓️</div><h2 style="text-align:center">האתגר היומי</h2><p style="text-align:center;font-size:17px;font-weight:600;color:var(--navy)">${esc(S.note)}</p><p style="text-align:center;font-size:14px">${S.items.length} מדינות צבועות ${DAILY_DESC} – בוחרים את השם מבין 4. ניסיון אחד לכל מדינה.</p><button class="btn" id="m1" style="background:var(--ok)">בואו נתחיל</button>`); $("m1").onclick=closeSheet; }
+    else if(S.note){ sheet(`<div class="big">🗓️</div><h2 style="text-align:center">האתגר היומי</h2><p style="text-align:center;font-size:16px;font-weight:600;color:var(--navy);margin-bottom:4px">${esc(S.note)}</p><p style="text-align:center;font-size:13.5px;color:var(--muted)">${esc(S.noteSub||"")}</p><p style="text-align:center;font-size:14px">המדינה צבועה – בוחרים את השם מבין 4. ניסיון אחד לכל מדינה.</p><button class="btn" id="m1" style="background:var(--ok)">בואו נתחיל</button>`); $("m1").onclick=closeSheet; }
   }));
 }
 function progress(){ $("pbar").style.width=(S.mode===1? (Object.keys(S.seen||{}).length/S.total*100) : (Object.keys(S.first).length/S.total*100))+"%"; }
@@ -1620,7 +1663,7 @@ function finish(){
       :`<div class="big">📚</div><p class="score">${pct}%</p><h2 style="text-align:center">עוד לא – צריך 90%</h2><p>הטעויות כבר נכנסו לחזרה של מחר. מומלץ לחזור על החבילות שבהן נפלתם (אפשר לבחור שלב 'שליפה' בכל חבילה), ואז לנסות שוב.</p>${mistakes}`;
   } else if(S.type==="daily"){
     const grid=S.items.map(id=>S.first[id]?"🟩":"🟥").join("");
-    P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid}; save(); pairPush(true).then(pairPull);
+    P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid,v:legacyDay(S.dayKey)?0:2}; save(); pairPush(true).then(pairPull);
     const mt=P.mate&&P.mate.daily&&P.mate.daily[S.dayKey];
     html=`<div class="big">${correct>=S.items.length-1?"🏆":correct>=S.items.length*.7?"🎉":"🗺️"}</div><p class="score">${correct}/${S.items.length}</p>${tilesHTML(grid,false,true)}${mt?`<p style="text-align:center;margin-bottom:4px;color:var(--mate);font-weight:600">${esc(partnerName())}: ${mt.score}/10</p>${tilesHTML(mt.grid,false,true)}`:""}<p style="text-align:center">אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
   } else if(S.type==="world"){
@@ -1682,6 +1725,7 @@ const IC={
   mark:SV('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'),
   repeat:SV('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 3.5v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20.5v-5h5"/>'),
   phone:SV('<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>'),
+  cloud:SV('<path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M9.5 13.5l2 2 3.5-3.5"/>'),
   gear:SV('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/><circle cx="12" cy="12" r="7"/>'),
   check:SV('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   play:SV('<path d="M8 5.5v13l10-6.5z"/>',1),
@@ -1702,13 +1746,13 @@ function tilesHTML(grid,locked,big){
   return h+"</div>";
 }
 /* Daily challenge + pair: one "arena" card – both lanes of tiles side by side, then head-to-head and progress */
-/* head to head. The count starts from a fixed score set on 2.12.2026 (שושי בן 2, שושי בת 2084);
-   only days played after that date are added to it. Each phone shows it from its own side. */
-const H2H_FROM="2026-12-02", H2H_BASE={him:2,her:2084};
+/* head to head. Reset on 5.12.2026 to שושי בן 2, שושי בת 0. Only challenges played under the new
+   rules (from that day on, marked v:2 on both sides) are added. Each phone shows it from its own side. */
+const H2H_FROM="2026-12-05", H2H_BASE={him:2,her:0};
 function h2hCount(m){
   const him=isHim(); let me=him?H2H_BASE.him:H2H_BASE.her, them=him?H2H_BASE.her:H2H_BASE.him, tie=0;
-  for(const dd in (P.daily||{})){ if(dd<=H2H_FROM) continue; const t=m&&m.daily&&m.daily[dd]; if(!t) continue;
-    const a=P.daily[dd].score,b=t.score; if(a>b) me++; else if(b>a) them++; else tie++; }
+  for(const dd in (P.daily||{})){ if(dd<H2H_FROM) continue; const t=m&&m.daily&&m.daily[dd], mine=P.daily[dd]; if(!t||mine.v!==2||t.v!==2) continue;
+    if(mine.score>t.score) me++; else if(t.score>mine.score) them++; else tie++; }
   return [me,them,tie];
 }
 function arenaCard(){
@@ -1716,9 +1760,9 @@ function arenaCard(){
   const dk=dayKey(), mine=P.daily&&P.daily[dk], pn=esc(partnerName());
   const paired=!!(window.PWA&&P.pair), m=paired?P.mate:null;
   const [,mo,d]=dk.split("-");
-  const LK=dailyLock(dk);
+  const LK=dailyLock(dk), dch=dailyChunks(dk), dN=mine?[...mine.grid].filter(c=>c==="🟩"||c==="🟥").length:dailyItems(dk,dch).length;
   let h=`<div class="arena${LK?" locked":""}"><div class="arena-h"><span class="ico">${LK?IC.lock:IC.cal}</span><h3>האתגר היומי</h3><span class="datechip">${+d}.${+mo}</span></div>
-    <p class="arena-sub">${DAILY_N} מדינות ${DAILY_DESC}, זהות לך ול${pn}</p>
+    <p class="arena-sub">${dN?`${dN} מדינות, זהות לך ול${pn} · ${esc(dailyDesc(dch))}`:`נפתח כש${paired&&m?"שניכם מסיימים":"מסיימים"} אזור שלם – את כל 4 השלבים של אותה חבילה`}</p>
     <div class="lane me"><span class="who">אני</span>${tilesHTML(mine&&mine.grid)}<span class="sc">${mine?mine.score+"<small>/"+[...mine.grid].filter(c=>c==="🟩"||c==="🟥").length+"</small>":"<span class='wait'>עוד לא</span>"}</span></div>`;
   if(m){ const th=m.daily&&m.daily[dk];
     h+=`<div class="lane mate"><span class="who">${pn}</span>${th&&mine?tilesHTML(th.grid):tilesHTML(null,!!th)}<span class="sc">${th&&mine?th.score+"<small>/"+[...th.grid].filter(c=>c==="🟩"||c==="🟥").length+"</small>":th?"<span class='wait'>שיחק/ה ✓</span>":"<span class='wait'>עוד לא</span>"}</span></div>`;
@@ -1726,7 +1770,7 @@ function arenaCard(){
   }
   if(LK) h+=`<div class="lockbox"><span class="ico">${IC.lock}</span><span>${esc(isHim()?LK.him:LK.her)}</span></div>
     <div class="act">${isHim()?`<button class="btn go" id="unlockd">חזרתי – לפתוח לשנינו</button>`:`<button class="linkbtn" id="unlockd">שושי בן חזר? לפתוח</button>`}</div>`;
-  else h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
+  else if(mine||dN) h+=`<div class="act">${mine?`<button class="btn share" id="godaily">שיתוף התוצאה</button>`:`<button class="btn go" id="godaily">לשחק עכשיו</button>`}</div>`;
   if(m){
     const [me,them,tie]=h2hCount(m);
     const tot=me+them+tie;
@@ -1942,7 +1986,7 @@ function renderHome(){
   const ns=nextStep();
   let h=`<div class="top"><div class="top-row"><div class="hello">שלום${P.name?", "+esc(P.name):""}</div><button class="iconbtn" id="settings" aria-label="הגדרות">${IC.gear}</button></div>
    <div class="stats"><button class="stat" id="st1"><b>${learned}<small style="font-size:13px;opacity:.7">/${TOTAL}</small></b><span>מדינות נלמדו ${IC.chev}</span></button><button class="stat" id="st2"><b>${lt}</b><span>ידועות בעל פה ${IC.chev}</span></button><button class="stat" id="st3"><b>${st}${st?" 🔥":""}</b><span>ימים ברצף ${IC.chev}</span></button></div>
-   <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div></div><div class="wrap">`;
+   <div class="bar"><i style="width:${learned/TOTAL*100}%"></i></div>${window.PWA?`<button class="bkline" id="bkline">${IC.cloud}<span>${esc(backupText())}</span></button>`:""}</div><div class="wrap">`;
   // the one main action: continue a stopped round, or the next step
   const ss=homeSession(), nStop=sessionList().length;
   if(ss){ const done=Object.keys(ss.first||{}).length;
@@ -1950,13 +1994,14 @@ function renderHome(){
   else h+=`<div class="next"><div class="lbl">הצעד הבא שלכם</div><h2>${ns.title}</h2><p>${ns.why}</p><button class="btn" id="gonext">יאללה</button></div>`;
   // four cards
   const dk=dayKey(), dr=P.daily&&P.daily[dk], LK=chunkDone("s0")&&dailyLock(dk), m=window.PWA&&P.pair?P.mate:null, mt=m&&m.daily&&m.daily[dk];
-  const dailySub=!chunkDone("s0")?"נפתח אחרי שלב 1":LK?"נעול כרגע":dr?`היום: ${dr.score}/${[...dr.grid].filter(c=>c==="🟩"||c==="🟥").length}`:"עוד לא שיחקת היום";
+  const dOpen=!!dailyItems(dayKey()).length;
+  const dailySub=!chunkDone("s0")?"נפתח אחרי שלב 1":LK?"נעול כרגע":!dr&&!dOpen?"מחכה לאזור ששניכם סיימתם":dr?`היום: ${dr.score}/${[...dr.grid].filter(c=>c==="🟩"||c==="🟥").length}`:"עוד לא שיחקת היום";
   const dailySub2=m?(mt&&dr?`${esc(partnerName())}: ${mt.score}`:mt?`${esc(partnerName())} כבר שיחק/ה`:`${esc(partnerName())}: עוד לא`):"";
   const pathCur=ss?"":(ns.kind==="chunk"?ns.title:"");
   const wl=weakList().length;
   const card=(k,icon,color,title,sub,sub2,badge,hot)=>`<button class="hcard${hot?" hot":""}" data-pane="${k}"><span class="ico" style="background:${color}">${icon}</span><b>${title}</b><span class="s1">${sub}</span>${sub2?`<span class="s2">${sub2}</span>`:""}${badge?`<span class="badge">${badge}</span>`:""}</button>`;
   h+=`<div class="hgrid">
-    ${card("daily",LK?IC.lock:IC.cal,"var(--ok)","האתגר היומי",dailySub,dailySub2,"",chunkDone("s0")&&!dr&&!LK)}
+    ${card("daily",LK?IC.lock:IC.cal,"var(--ok)","האתגר היומי",dailySub,dailySub2,"",chunkDone("s0")&&!dr&&!LK&&dOpen)}
     ${card("path",IC.globe,"var(--navy)","המסלול שלי",`${learned}/${TOTAL} מדינות`,pathCur?esc(pathCur):"","")}
     ${card("practice",IC.repeat,"var(--me)","חזרה ותרגול",due?`${due} לחזרה היום`:"אין חזרות להיום",[nStop?`${nStop} ${nStop===1?"סבב עצור":"סבבים עצורים"}`:"",wl>=3?`${wl} בעייתיות`:""].filter(Boolean).join(" · "),due?String(due):"",due>0)}
     ${card("tests",IC.flag,"var(--accent)","מבחנים","מבחני יבשות ומפה עיוורת",(()=>{ const p=CONT_ORDER.filter(c=>hasExam(c)&&examPassed(c)).length; return p?`עברת ${p}`:""; })(),"")}
@@ -1969,7 +2014,7 @@ function renderHome(){
   $("home").innerHTML=h; mountGlobe();
   updFoot();
   if($("gonext")) $("gonext").onclick=()=>go(ns);
-  $("settings").onclick=settings;
+  $("settings").onclick=settings; if($("bkline")) $("bkline").onclick=()=>backupSheet();
   $("st1").onclick=learnedSheet; $("st2").onclick=knownSheet; $("st3").onclick=streakSheet;
   bindAll($("home"));
   if(paneOpen) renderPane();
@@ -2015,14 +2060,14 @@ function fromFS(x){
 }
 function mySummary(){
   const days=Object.keys(P.daily||{}).sort().slice(-60), daily={};
-  for(const d of days) daily[d]={score:P.daily[d].score,grid:P.daily[d].grid};
+  for(const d of days){ daily[d]={score:P.daily[d].score,grid:P.daily[d].grid}; if(P.daily[d].v) daily[d].v=P.daily[d].v; }
   const ns=nextStep();
   const unlock={}; Object.keys(P.unlock||{}).sort().slice(-10).forEach(k=>unlock[k]=1);
   const chunks={}; for(const k in P.chunks) if(P.chunks[k]) chunks[k]=P.chunks[k];
   const exams={}; for(const k in P.exams) exams[k]={pass:!!P.exams[k].pass,best:P.exams[k].best||0};
   const known={}; COUNTRIES.forEach(id=>{ if(P.srs[id]&&P.srs[id].b>=4) known[id]=1; });
   return {name:P.name||"",learned:learnedCountries(),longTerm:longTerm(),streak:streak(),stage:ns.title||"",daily,unlock,
-    chunks,exams,known,weakN:weakList().length,days:(P.days||[]).length};
+    chunks,exams,known,weakN:weakList().length,days:(P.days||[]).length,dpool:P.dpool&&P.dpool.day===dayKey()?P.dpool:{day:"",chunks:""}};
 }
 let pairPushed="", pairBusy=false, pairT=null;
 async function pairPush(force){
@@ -2039,16 +2084,78 @@ async function pairPush(force){
 async function pairPull(){
   if(!pairOn()) return;
   try{
-    const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players?key="+FB.key+"&pageSize=20");
+    const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players?key="+FB.key+"&pageSize=20"+SUM_MASK);
     if(!r.ok){ P.pairErr="שגיאה "+r.status; return; }
-    const j=await r.json(); const others=(j.documents||[]).map(d=>{ const o={}; for(const k in (d.fields||{})) o[k]=fromFS(d.fields[k]); o.id=d.name.split("/").pop(); return o; }).filter(o=>o.id!==P.pid);
+    const j=await r.json(); const others=(j.documents||[]).map(d=>{ const o={}; for(const k in (d.fields||{})) o[k]=fromFS(d.fields[k]); o.id=d.name.split("/").pop(); return o; }).filter(o=>o.id!==P.pid&&o.kind!=="backup"&&!/-bk$/.test(o.id));
     others.sort((a,b)=>(b.updated||0)-(a.updated||0));
     P.mate=others[0]||null; P.mateAt=Date.now(); P.pairErr=null;
     try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){}
     if(!$("home").classList.contains("hidden")&&$("modal").classList.contains("hidden")) renderHome();
   }catch(e){ P.pairErr="אין חיבור"; }
 }
-async function pairSync(){ await pairPush(); await pairPull(); }
+async function pairSync(){ await pairPush(); await pairPull(); backupNow(); }
+const SUM_MASK=["name","learned","longTerm","streak","stage","daily","unlock","chunks","exams","known","weakN","days","dpool","updated","kind"].map(f=>"&mask.fieldPaths="+f).join("");
+
+/* ---------- daily backup to Firebase, one per player ----------
+   Once a day (on opening the app) the whole progress of this phone is saved as its own document,
+   rooms/<pair code>/players/<device id>-bk. Settings → גיבוי shows it, can back up now, and can restore. */
+function bkPayload(){ const o={...P}; delete o.mate; delete o.mateAt; delete o.pairErr; delete o.bkErr; return JSON.stringify(o); }
+let bkBusy=false;
+async function backupNow(force){
+  if(!pairOn()||bkBusy) return false;
+  if(!force&&P.bkAt&&dayKey(new Date(P.bkAt))===dayKey()&&!P.bkErr) return false;
+  P.pid=P.pid||("d"+Math.random().toString(36).slice(2,10));
+  bkBusy=true; const at=Date.now();
+  try{
+    const fields={kind:toFS("backup"),name:toFS(P.name||""),at:toFS(at),data:toFS(bkPayload())};
+    const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players/"+P.pid+"-bk?key="+FB.key,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields})});
+    if(r.ok){ P.bkAt=at; P.bkErr=null; } else P.bkErr="שגיאה "+r.status;
+  }catch(e){ P.bkErr="אין חיבור"; }
+  bkBusy=false; try{ localStorage.setItem(KEY,JSON.stringify(P)); }catch(e){}
+  updBackupLine(); return !P.bkErr;
+}
+function whenAt(t){ const d=new Date(t), hm=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+  const k=dayKey(d), y=new Date(); y.setDate(y.getDate()-1);
+  return k===dayKey()?"היום ב-"+hm:k===dayKey(y)?"אתמול ב-"+hm:d.getDate()+"."+(d.getMonth()+1)+" ב-"+hm; }
+function backupText(){
+  if(!P.pair) return "אין גיבוי – צריך קוד זוג";
+  if(P.bkErr&&!P.bkAt) return "הגיבוי עוד לא הצליח ("+P.bkErr+")";
+  if(!P.bkAt) return "מגבה…";
+  return "גיבוי אחרון בוצע "+whenAt(P.bkAt)+(P.bkErr?" · הניסיון האחרון נכשל":"");
+}
+function updBackupLine(){ const b=$("bkline"); if(b) b.querySelector("span").textContent=backupText(); }
+async function listBackups(){
+  const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players?key="+FB.key+"&pageSize=20&mask.fieldPaths=kind&mask.fieldPaths=name&mask.fieldPaths=at");
+  if(!r.ok) throw r.status; const j=await r.json();
+  return (j.documents||[]).map(d=>{ const o={}; for(const k in (d.fields||{})) o[k]=fromFS(d.fields[k]); o.id=d.name.split("/").pop(); return o; })
+    .filter(o=>o.kind==="backup").sort((a,b)=>(b.at||0)-(a.at||0));
+}
+async function restoreFrom(id){
+  const r=await fetch(FB_BASE+"/rooms/"+encodeURIComponent(P.pair)+"/players/"+id+"?key="+FB.key); if(!r.ok) throw r.status;
+  const d=await r.json(); const o=JSON.parse(fromFS(d.fields.data)); if(!o||typeof o!=="object"||!o.chunks) throw "bad";
+  const pair=P.pair; P=o; P.pair=P.pair||pair; P.pid=id.replace(/-bk$/,""); P.mate=null; delete P.bkErr; fixP(); save();
+}
+function backupSheet(autoOffer){
+  if(!pairOn()){ pairSheet(); return; }
+  sheet(`<h2>${autoOffer?"נמצא גיבוי":"גיבוי"}</h2><p style="font-size:14.5px">${autoOffer?"במכשיר הזה עוד אין התקדמות, אבל יש גיבוי עם אותו קוד זוג. לשחזר?":"פעם ביום, כשפותחים את האפליקציה, כל ההתקדמות של הטלפון הזה נשמרת בענן. לכל אחד מכם גיבוי משלו.<br><b>"+esc(backupText())+"</b>"}</p>
+    ${autoOffer?"":`<button class="btn" id="bk1">לגבות עכשיו</button><div class="gap"></div>`}<div id="bklist"><p style="font-size:13.5px;color:var(--muted)">טוען גיבויים…</p></div><div class="gap"></div><button class="btn sec" id="m0">סגירה</button>`);
+  $("m0").onclick=closeSheet;
+  if($("bk1")) $("bk1").onclick=async()=>{ $("bk1").textContent="מגבה…"; const ok=await backupNow(true); $("bk1").textContent=ok?"✓ גובה "+whenAt(P.bkAt):"לא הצלחתי – "+(P.bkErr||"נסו שוב"); };
+  listBackups().then(list=>{ const box=$("bklist"); if(!box) return;
+    if(!list.length){ box.innerHTML=`<p style="font-size:13.5px;color:var(--muted)">עוד אין גיבויים בענן.</p>`; return; }
+    box.innerHTML=`<p style="font-size:13.5px;margin:4px 0 8px"><b>שחזור</b> – מחליף את ההתקדמות שבמכשיר הזה:</p>`+list.map(b=>`<button class="btn sec" data-rid="${esc(b.id)}" style="margin-bottom:8px">${esc(b.name||"ללא שם")}${b.id===P.pid+"-bk"?" (המכשיר הזה)":""} · ${esc(whenAt(b.at))}</button>`).join("");
+    box.querySelectorAll("[data-rid]").forEach(btn=>btn.onclick=()=>{
+      sheet(`<h2>לשחזר מהגיבוי?</h2><p>ההתקדמות שבמכשיר הזה תוחלף בגיבוי של <b>${esc(btn.textContent)}</b>. אי אפשר לבטל.</p><button class="btn" id="a1">כן, לשחזר</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
+      $("a2").onclick=closeSheet;
+      $("a1").onclick=async()=>{ $("a1").textContent="משחזר…"; try{ await restoreFrom(btn.dataset.rid); closeSheet(); renderHome(); toastHome("✓ ההתקדמות שוחזרה מהגיבוי"); pairSync(); }catch(e){ $("a1").textContent="לא הצלחתי לשחזר – נסו שוב"; } };
+    });
+  }).catch(()=>{ const box=$("bklist"); if(box) box.innerHTML=`<p style="font-size:13.5px;color:#d93a3a">אין חיבור לענן כרגע.</p>`; });
+}
+/* a phone with no progress that joins a pair code: offer its backup if there is one */
+async function offerRestore(){
+  if(!pairOn()||Object.keys(P.chunks||{}).some(k=>P.chunks[k])) return;
+  try{ const list=await listBackups(); if(list.length&&$("modal").classList.contains("hidden")) backupSheet(true); }catch(e){}
+}
 function schedulePairPush(){ if(!pairOn()) return; clearTimeout(pairT); pairT=setTimeout(pairPush,2500); }
 function agoText(t){ if(!t) return ""; const m=Math.round((Date.now()-t)/60000); return m<2?"עכשיו":m<60?"לפני "+m+" דק'":m<1440?"לפני "+Math.round(m/60)+" שע'":"לפני "+Math.round(m/1440)+" ימים"; }
 function mateCard(){
@@ -2075,7 +2182,7 @@ function pairSheet(){
   if($("a3")) $("a3").onclick=()=>{ P.pair=null; P.mate=null; save(); closeSheet(); renderHome(); };
   $("a1").onclick=()=>{ const v=$("pc").value.trim().toLowerCase().replace(/[\/\s]+/g,"-");
     if(v.length<6){ $("pc").style.borderColor="#d93a3a"; $("a1").textContent="לפחות 6 תווים"; return; }
-    P.pair=v; P.mate=null; pairPushed=""; save(); closeSheet(); renderHome(); pairSync(); };
+    P.pair=v; P.mate=null; pairPushed=""; save(); closeSheet(); renderHome(); offerRestore().then(pairSync); };
 }
 /* ---------- detail windows for the three numbers on the home screen ---------- */
 function chipList(ids,cls){ return `<div class="mistakes" style="margin-bottom:12px">${ids.map(id=>`<span class="${cls||"okc"}">${esc(ITEMS[id].he)}</span>`).join("")}</div>`; }
@@ -2136,6 +2243,7 @@ function settings(){
   <button class="btn sec" id="imp">שחזור מקוד</button><div class="gap"></div>
   <button class="btn sec" id="how">איך האפליקציה עובדת?</button><div class="gap"></div>
   <button class="btn sec" id="ren">שינוי שם</button><div class="gap"></div>
+  ${window.PWA?`<button class="btn sec" id="bkb">גיבוי בענן · ${esc(backupText())}</button><div class="gap"></div>`:""}
   ${window.PWA?`<button class="btn sec" id="pairb">👫 קוד זוג${P.pair?" ("+esc(P.pair)+")":""}</button><div class="gap"></div>`:""}
   <button class="btn sec" id="ptn">שם בן/בת הזוג באתגר היומי (${esc(partnerName())})</button><div class="gap"></div>
   <button class="btn sec" id="rst" style="color:#d93a3a">איפוס כל ההתקדמות</button><div class="gap"></div>
@@ -2149,6 +2257,7 @@ function settings(){
   $("ren").onclick=()=>{ sheet(`<h2>שינוי שם</h2><input class="intro-name" id="nn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("nn").value=P.name; $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("nn").value.trim(); if(n){P.name=n;save();renderHome();} closeSheet(); }; };
   if($("pairb")) $("pairb").onclick=()=>{ closeSheet(); pairSheet(); };
+  if($("bkb")) $("bkb").onclick=()=>backupSheet();
   $("ptn").onclick=()=>{ sheet(`<h2>איך לקרוא לבן/בת הזוג?</h2><p style="font-size:14px">מופיע באתגר היומי: "זהות לך ול..."</p><input class="intro-name" id="pn" maxlength="20"><button class="btn" id="a1">שמירה</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
     $("pn").value=partnerName(); $("a2").onclick=closeSheet; $("a1").onclick=()=>{ const n=$("pn").value.trim(); if(n){P.partner=n;save();renderHome();} closeSheet(); }; };
   $("rst").onclick=()=>{ sheet(`<h2>לאפס הכול?</h2><p>כל ההתקדמות תימחק מהמכשיר הזה. אי אפשר לבטל.</p><button class="btn" id="a1" style="background:#d93a3a">כן, לאפס</button><div class="gap"></div><button class="btn sec" id="a2">ביטול</button>`);
@@ -2183,7 +2292,7 @@ try{ if(location.hash==="#play"||location.hash==="#pane") history.replaceState(n
 renderHome();
 cloudInit();
 pairSync();
-window.__app={get P(){return P;},startStudy,startWeak,startDaily,dailyItems,weakList,seaAt,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,startQuick,startReview,get S(){return S;},nextStep};
+window.__app={get P(){return P;},startStudy,startWeak,startDaily,dailyItems,weakList,seaAt,ITEMS,CHUNKS,FEAT,matchName,oceanAt,startChunk,startExam,startWorld,startQuick,startReview,get S(){return S;},nextStep,dailyChunks,dayKey,h2hCount,pairSheet,save,backupNow};
 })();
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
