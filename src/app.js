@@ -357,7 +357,8 @@ function applyMark(k){
   if(F.el) F.el.setAttribute("class","land"+((F.type==="terr"||F.type==="anta")?" terr":"")+(c?" "+c:""));
   if(F.mk) F.mk.setAttribute("class","mk"+(F.type!=="country"?" t":"")+(c?" "+c:""));
 }
-function setMark(k,c){ if(c) marks[k]=c; else delete marks[k]; applyMark(k); }
+function setMark(k,c){ const was=marks[k]; if(c) marks[k]=c; else delete marks[k]; applyMark(k);
+  if(c==="ok"&&was!=="ok"){ const F=FEAT[k]; for(const el of [F&&F.el,F&&F.mk]){ if(!el) continue; if(el===F.el&&el.parentNode) el.parentNode.appendChild(el); el.classList.add("pop"); setTimeout(()=>el.classList.remove("pop"),600); } } }
 function clearMarks(){ for(const k in marks){ delete marks[k]; applyMark(k);} for(const k in FEAT) if(FEAT[k].el) FEAT[k].el.style.fill=""; rings=[]; drawFx(); oceanLabels(false); if(gStudy) gStudy.selectAll("*").remove(); clearOceans(); clearSeas(); hideMag(); onZoom(); }
 let rings=[];
 function drawFx(){
@@ -1326,11 +1327,47 @@ function arenaCard(){
   return h+`</div>`;
 }
 function note(icon,color,title,text,btn){ return `<div class="note"><span class="ico" style="background:${color}">${icon}</span><span class="t"><b>${title}</b>${text}</span>${btn||""}</div>`; }
-function row(cls,ic,name,small,right,attrs){ ic=ICON_OF[ic]||ic; return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
-function dots(id){ const lv=chunkLevel(id); return `<span class="dots">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span>`; }
+/* small region maps for pack rows: drawn once per pack and state on a canvas, kept as images */
+const THUMB={}; let geoB=null;
+function thumbImg(id,st){ const k=id+":"+st; return THUMB[k]?`<img class="thumb" alt="" src="${THUMB[k]}">`:`<img class="thumb" alt="" data-thumb="${k}">`; }
+function mainPart(f){ const g=f.geometry; if(!g||g.type!=="MultiPolygon") return f; let best=null,ba=-1;
+  for(const c of g.coordinates){ const a=d3.geoArea({type:"Polygon",coordinates:c}); if(a>ba){ ba=a; best=c; } } return {type:"Feature",geometry:{type:"Polygon",coordinates:best}}; }
+function drawThumb(k){
+  const [id,st]=k.split(":"), ch=CH[id]; if(!ch) return null;
+  if(!geoB){ geoB={}; for(const key in FEAT){ const F=FEAT[key]; if(F.feature) geoB[key]=d3.geoBounds(F.feature); } }
+  const own=ch.items.filter(i=>FEAT[i]&&FEAT[i].feature);
+  let parts=own.map(i=>({i,f:mainPart(FEAT[i].feature)})); parts.forEach(p=>p.a=d3.geoArea(p.f));
+  const tot=parts.reduce((s,p)=>s+p.a,0); if(parts.length>2) parts=parts.filter(p=>p.a<=5*(tot-p.a)||parts.length===1);
+  const S=96, cv=document.createElement("canvas"); cv.width=cv.height=S; const cx=cv.getContext("2d");
+  const pr=d3.geoNaturalEarth1().rotate([-11,0]).fitExtent([[12,12],[S-12,S-12]],{type:"FeatureCollection",features:parts.map(p=>p.f)});
+  const path=d3.geoPath(pr,cx);
+  // which features can be in view: the corners of the canvas back on the globe
+  const pts=[[0,0],[S/2,0],[S,0],[S,S/2],[S,S],[S/2,S],[0,S],[0,S/2],[S/2,S/2]].map(p=>pr.invert(p)).filter(p=>p&&isFinite(p[0]));
+  let lo0=Math.min(...pts.map(p=>p[0])),lo1=Math.max(...pts.map(p=>p[0])),la0=Math.min(...pts.map(p=>p[1])),la1=Math.max(...pts.map(p=>p[1]));
+  if(pts.length<9){ lo0=-180; lo1=180; la0=-90; la1=90; }
+  const lock=st==="locked", col=st==="done"?"#23955a":lock?"#b7c1cb":"#ff6b2c";
+  cx.fillStyle=lock?"#eef1f4":"#cfe3f0"; cx.fillRect(0,0,S,S); cx.lineJoin="round";
+  const inView=b=>{ if(b[1][1]<la0||b[0][1]>la1) return false; if(b[0][0]>b[1][0]) return true; return !(b[1][0]<lo0||b[0][0]>lo1); };
+  const mine=new Set(own);
+  for(const key in FEAT){ const F=FEAT[key]; if(!F.feature||mine.has(key)||F.type==="sub"||!inView(geoB[key])) continue;
+    cx.beginPath(); path(F.feature); cx.fillStyle=lock?"#e2e6ea":"#ffffff"; cx.fill(); cx.strokeStyle=lock?"#cfd5db":"#9aa6b2"; cx.lineWidth=.8; cx.stroke(); }
+  for(const key of own){ cx.beginPath(); path(FEAT[key].feature); cx.fillStyle=col; cx.fill(); cx.strokeStyle="#fff"; cx.lineWidth=1; cx.stroke(); }
+  try{ return cv.toDataURL("image/png"); }catch(e){ return null; }
+}
+function fillThumbs(root){
+  const imgs=[...(root||document).querySelectorAll("img[data-thumb]")]; let i=0;
+  const step=()=>{ const t0=performance.now();
+    while(i<imgs.length&&performance.now()-t0<12){ const im=imgs[i++], k=im.dataset.thumb; if(!THUMB[k]) THUMB[k]=drawThumb(k)||""; if(THUMB[k]) im.src=THUMB[k]; im.removeAttribute("data-thumb"); }
+    if(i<imgs.length) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function row(cls,ic,name,small,right,attrs){ ic=ICON_OF[ic]||ic; if(String(ic).startsWith("<img")) return `<button class="row ${cls}" ${attrs||""}>${ic}<span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
+function dots(id){ const lv=chunkLevel(id), av=chunkAvail(id);
+  const txt=lv>=4?"הושלם":!av?"נעול":lv?"עכשיו: "+MODES[lv+1].n:"מתחילים בחקירה";
+  return `<span class="steps"><span class="sg">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span><small>${txt}</small></span>`; }
 function chunkRow(c){
-  const done=chunkDone(c.id), av=chunkAvail(c.id);
-  return row(done?"done":av?"avail":"locked", done?"✓":av?"▶":"🔒", c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
+  const done=chunkDone(c.id), av=chunkAvail(c.id), st=done?"done":av?"avail":"locked";
+  return row(st, c.id==="s0"?(done?"✓":av?"▶":"🔒"):thumbImg(c.id,st), c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
 }
 
 /* animated globe in the header (Lottie). Loaded after the first paint from two side files,
@@ -1421,7 +1458,7 @@ function pathHTML(){
     let cb=list.map(chunkRow).join("");
     if(hasExam(cont)) cb+=examRow(cont);
     for(const b of bon){ const done=chunkDone(b.id), av=chunkAvail(b.id);
-      cb+=row(done?"done":av?"avail":"locked", done?"✓":av?"⭐":"🔒", b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
+      cb+=row(done?"done":av?"avail":"locked", thumbImg(b.id,done?"done":av?"avail":"locked"), b.title, "בונוס · לא נספר בהתקדמות", dots(b.id), `data-chunk="${b.id}"`); }
     const [stx,sok]=contStatus(cont,list);
     secs+=grp("c2_"+cont,F.ph===2&&F.cont===cont,"csec",
       `<span class="sw" style="background:${CONT_COLOR[cont]}"></span><span class="gt"><b>${CONT[cont]}</b><span class="cbar"><i style="width:${n?dn/n*100:0}%;background:${CONT_COLOR[cont]}"></i></span><small class="${sok?"okt":""}">${stx}</small></span><span class="gc">${dn}/${n}</span>`,"",cb);
@@ -1516,7 +1553,8 @@ function bindAll(root){
   root.querySelectorAll("[data-sres]").forEach(b=>b.onclick=()=>resumeSession(P.sessions[b.dataset.sres]));
   root.querySelectorAll("[data-srestart]").forEach(b=>b.onclick=()=>restartSession(P.sessions[b.dataset.srestart]));
   root.querySelectorAll("[data-sclose]").forEach(b=>b.onclick=()=>{ const ss=P.sessions[b.dataset.sclose]; if(!ss) return; dropSession(ss); renderPane(); });
-  root.querySelectorAll("[data-tog]").forEach(b=>b.onclick=()=>{ const g=b.closest("[data-grp]"); const k=g.dataset.grp; const op=!g.classList.contains("open"); g.classList.toggle("open",op); OPEN[k]=op; b.setAttribute("aria-expanded",op); });
+  root.querySelectorAll("[data-tog]").forEach(b=>b.onclick=()=>{ const g=b.closest("[data-grp]"); const k=g.dataset.grp; const op=!g.classList.contains("open"); g.classList.toggle("open",op); OPEN[k]=op; b.setAttribute("aria-expanded",op); if(op) fillThumbs(g); });
+  fillThumbs(root);
   root.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>openPane(b.dataset.pane));
 }
 function renderHome(){
