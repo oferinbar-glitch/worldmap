@@ -414,19 +414,29 @@ body{-webkit-font-smoothing:antialiased}
 /* pack rows: a small map of the region instead of an icon, and a 4-step bar instead of dots */
 .row .thumb{width:48px;height:48px;border-radius:12px;flex:none;display:block;background:#d6e8f3;object-fit:cover}
 .row.locked .thumb{background:#eef1f4}
-.steps{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:76px;flex:none}
-.steps .sg{display:flex;gap:3px}
-.steps .sg i{width:16px;height:5px;border-radius:3px;background:#e3e8ed}
-.steps small{font-size:11.5px;color:var(--muted);white-space:nowrap}
-.row.done .steps .sg i.on{background:var(--ok)}
-.row.avail .steps .sg i.on,.steps .sg i.on{background:var(--accent)}
-.row.done .steps small{color:var(--ok);font-weight:600}
+.stp{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:76px;flex:none}
+.stp .sg{display:flex;gap:3px}
+.stp .sg i{width:16px;height:5px;border-radius:3px;background:#e3e8ed}
+.stp small{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.row.done .stp .sg i.on{background:var(--ok)}
+.row.avail .stp .sg i.on,.stp .sg i.on{background:var(--accent)}
+.row.done .stp small{color:var(--ok);font-weight:600}
 /* answer feedback: a right answer makes the country pop, a wrong choice shakes */
 @keyframes landpop{0%{transform:scale(1)}35%{transform:scale(1.14)}70%{transform:scale(.97)}100%{transform:scale(1)}}
 .land.pop,.mk.pop{transform-box:fill-box;transform-origin:center;animation:landpop .55s ease-out}
 @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
 #opts button.bad{animation:shake .35s}
 @media (prefers-reduced-motion: reduce){.land.pop,.mk.pop,#opts button.bad{animation:none}}
+
+/* mistakes at the end of a round: small maps */
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin-bottom:14px}
+.mg{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;text-align:center}
+.mg .thumb{width:64px;height:64px;border-radius:14px;background:#d6e8f3}
+.mcards{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.mcard{display:flex;gap:12px;align-items:center;background:#f5f7f9;border-radius:14px;padding:8px}
+.mcard .thumb{width:64px;height:64px;border-radius:12px;background:#d6e8f3;flex:none}
+.mcard b{display:block;font-size:15px}
+.mcard small{display:block;font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
 </style>
 </head>
 <body>
@@ -688,6 +698,12 @@ features.forEach(f=>{
   const k=f.properties.k, isC=f.properties.t==="c";
   FEAT[k]={key:k,type:isC?"country":(k==="Antarctica"?"anta":"terr"),cont:isC?ITEMS[k].cont:D.terr[k][2],feature:f};
 });
+/* for the daily challenge's mistake cards: who it borders, or the closest country for islands */
+function nearest(id){ const F=FEAT[id]; if(!F) return null; const c=d3.geoCentroid(F.feature); let best=null,bd=9;
+  for(const k in FEAT){ if(k===id||!ITEMS[k]||ITEMS[k].kind!=="country") continue; const d=d3.geoDistance(c,d3.geoCentroid(FEAT[k].feature)); if(d<bd){ bd=d; best=k; } } return best; }
+function nbText(id){ const n=[...(neighbours()[id]||[])].filter(k=>k!==id&&ITEMS[k]&&ITEMS[k].kind==="country").map(k=>ITEMS[k].he).sort((a,b)=>a.localeCompare(b,"he"));
+  if(n.length) return "שכנות: "+(n.length>1?n.slice(0,-1).join(", ")+" ו"+n[n.length-1]:n[0]);
+  const c=nearest(id); return "אין לה גבול יבשתי"+(c?" · הכי קרובה: "+ITEMS[c].he:""); }
 const SEAF={}; topojson.feature(D.seas,D.seas.objects.s).features.forEach(f=>{ SEAF[f.properties.k]={f}; });
 function seaAt(lon,lat){ for(const k in SEAF) if(d3.geoContains(SEAF[k].f,[lon,lat])) return k; return null; }
 let gSeaShow=false;
@@ -913,8 +929,8 @@ function closePlay(){
 function askExit(){
   if(!S||S.finished||S.study){ closePlay(); return; }
   snap();
-  if(!S.answered){
-    sheet(`<h2>לצאת מהתרגול?</h2><p>עוד לא עניתם על שאלות בסבב הזה, אז אין מה לשמור.</p>
+  if(!S.answered||S.type==="miss"){
+    sheet(`<h2>לצאת מהתרגול?</h2><p>${S.type==="miss"?"תרגול הטעויות לא נשמר – אפשר תמיד לתרגל שוב מסוף הסבב או מ'המדינות הבעייתיות'.":"עוד לא עניתם על שאלות בסבב הזה, אז אין מה לשמור."}</p>
       <button class="btn" id="ex1">להמשיך לתרגל</button><div class="gap"></div><button class="btn sec" id="ex2">לצאת</button>`);
   } else if(curDoneBefore()){
     // a topic you already finished: you may keep it for later, or just drop it
@@ -976,7 +992,7 @@ function showIntro(key,force){
    asks whether to continue where you stopped or start over. */
 function sessKey(o){ const k=o.kind||o.type; return k==="chunk"?"chunk:"+o.chunk+":"+o.mode:k==="exam"?"exam:"+o.cont:k; }
 function snap(){
-  if(!S||!S.started||S.finished||S.mode===1||!S.queue) return;
+  if(!S||!S.started||S.finished||S.mode===1||!S.queue||S.type==="miss") return;
   const key=sessKey(S);
   const q=(S.curDone||!S.cur)?S.queue.slice():[S.cur,...S.queue];
   // nothing answered yet, or nothing left: there is nothing to come back to
@@ -1662,12 +1678,16 @@ function finish(){
   const wrongIds=Object.keys(S.first).filter(k=>!S.first[k]);
   const pct=S.mode===1?100:Math.round(correct/total*100);
   let pass=false, html="";
-  const mistakes=wrongIds.length?`<p style="margin-bottom:6px"><b>כדאי לחזור על:</b></p><div class="mistakes">${wrongIds.map(k=>`<span>${ITEMS[k].he}</span>`).join("")}</div>`:"";
+  const geoW=wrongIds.filter(k=>FEAT[k]);
+  const mistakes=!wrongIds.length?"":(S.type==="daily"
+    ? `<p style="margin:12px 0 6px"><b>מה פספסתם:</b></p><div class="mcards">${wrongIds.map(k=>`<div class="mcard">${FEAT[k]?countryThumb(k):""}<span><b>${esc(ITEMS[k].he)}</b><small>${FEAT[k]?esc(nbText(k)):""}</small></span></div>`).join("")}</div>`
+    : `<p style="margin-bottom:6px"><b>כדאי לחזור על:</b></p><div class="mgrid">${wrongIds.map(k=>`<div class="mg">${FEAT[k]?countryThumb(k):""}<span>${esc(ITEMS[k].he)}</span></div>`).join("")}</div>`);
+  const missBtn=wrongIds.length&&S.type!=="daily"&&S.type!=="miss"?`<button class="btn sec" id="r5">לתרגל רק את ${wrongIds.length===1?"זו":"אלה"} (${wrongIds.length})</button><div class="gap"></div>`:"";
   if(S.type==="chunk"){
     pass = S.mode===1 || !S.failNow;
     if(pass){
       const prev=chunkLevel(S.chunk); P.chunks[S.chunk]=Math.max(prev,S.mode);
-      if(S.mode===4&&prev<4){ for(const id of CH[S.chunk].items) if(!P.srs[id]) P.srs[id]={b:1,d:Date.now()+DAY-3*3600e3}; }
+      if(S.mode===4&&prev<4){ S.justDone=S.chunk!=="s0"&&S.chunk!=="seaB"; for(const id of CH[S.chunk].items) if(!P.srs[id]) P.srs[id]={b:1,d:Date.now()+DAY-3*3600e3}; }
     }
     save();
     if(S.mode===1) html=`<div class="big">👀</div><h2>הכרתם את כולן</h2><p>עכשיו מתחילים לתרגל. השלב הבא: <b>זיהוי</b>.</p>`;
@@ -1689,19 +1709,51 @@ function finish(){
     html=`<div class="big">${pass?"🌍":"🗺️"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${pass?"אתם קוראים מפה עיוורת!":"כמעט שם"}</h2><p>${correct} מתוך ${total} מדינות. ${pass?"הישג אמיתי.":"הטעויות נכנסו לחזרה היומית."} סגרו את החלון כדי לראות את המפה הצבועה.</p>${mistakes}`;
   } else {
     save();
-    html=`<div class="big">${pct>=90?"💪":"👍"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${S.type==="review"?"החזרה הושלמה":"סיימתם"}</h2><p>${correct} מתוך ${total}. ${wrongIds.length?"מה שטעיתם בו יחזור מחר.":"הכול נדחה לחזרה רחוקה יותר."}</p>${mistakes}`;
+    html=`<div class="big">${pct>=90?"💪":"👍"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${S.type==="review"?"החזרה הושלמה":S.type==="miss"?"תרגול הטעויות הושלם":"סיימתם"}</h2><p>${correct} מתוך ${total}. ${wrongIds.length?"מה שטעיתם בו יחזור מחר.":"הכול נדחה לחזרה רחוקה יותר."}</p>${mistakes}`;
   }
   const again = S.type==="chunk"&&!pass ? `<button class="btn" id="r2">להתחיל מחדש</button><div class="gap"></div>` :
                 S.type==="chunk"&&pass&&S.mode<4 ? `<button class="btn" id="r3">המשך ל${MODES[S.mode+1].n} ←</button><div class="gap"></div>` :
                 S.type==="exam"&&!pass ? `<button class="btn sec" id="r2">לנסות שוב עכשיו</button><div class="gap"></div>` : "";
   const extra = S.type==="world" ? `<button class="btn sec" id="r4">להסתכל על המפה</button><div class="gap"></div>` : "";
-  sheet(html+again+extra+`<button class="btn ${again||S.type==="daily"?"sec":""}" id="r1">חזרה למסלול</button>`);
-  const sv={...S};
+  const sv={...S}, celebrate=S.type==="chunk"&&pass&&S.mode===4&&S.justDone;
+  const showRes=()=>{
+  sheet(html+missBtn+again+extra+`<button class="btn ${again||missBtn||S.type==="daily"?"sec":""}" id="r1">חזרה למסלול</button>`);
+  fillThumbs($("sheet"));
+  if($("r5")) $("r5").onclick=()=>{ closeSheet(); startMiss(wrongIds, sv.type==="chunk"?[sv.mode]:(sv.modes||[3])); };
   $("r1").onclick=()=>{closeSheet();closePlay();};
   if($("r2")) $("r2").onclick=()=>{closeSheet(); sv.type==="chunk"?startChunk(sv.chunk,sv.mode):startExam(sv.cont);};
   if($("r3")) $("r3").onclick=()=>{closeSheet(); startChunk(sv.chunk,sv.mode+1);};
   if($("shr")) $("shr").onclick=()=>{ closeSheet(); closePlay(); shareDaily(sv.dayKey); };
   if($("r4")) $("r4").onclick=()=>{closeSheet(); for(const k in marks) if(marks[k]==="hl") setMark(k,"miss"); for(const id of S.queue||[]) setMark(id,"miss"); resetPanel(); $("q").textContent="המפה שלכם"; $("qsub").textContent="ירוק – מצאתם · אדום – פספסתם. ✕ למעלה כדי לצאת."; frameTo(worldBox()); S.locked=true; };
+  };
+  if(celebrate) celebrateChunk(sv,showRes); else showRes();
+}
+/* a whole pack done: the map flies to the region and its countries turn green one by one,
+   then it pulls back to show everything learned so far */
+function celebrateChunk(sv,done){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches){ done(); return; }
+  let over=false; const T=[]; const fin=()=>{ if(over) return; over=true; T.forEach(clearTimeout); $("map").removeEventListener("pointerdown",fin); done(); };
+  clearTimeout(tipTimer); $("tip").style.opacity=0;
+  resetPanel(); $("q").textContent="החבילה הושלמה!"; $("qsub").textContent=CH[sv.chunk].title;
+  clearMarks();
+  const learnedBefore=CHUNKS.filter(c=>c.id!==sv.chunk&&c.id!=="s0"&&c.tier!=="B"&&chunkDone(c.id)).flatMap(c=>c.items);
+  learnedBefore.forEach(k=>{ if(FEAT[k]) setMark(k,"done"); });
+  frameTo(sv.frame&&typeof sv.frame!=="function"?sv.frame:worldBox());
+  const items=CH[sv.chunk].items.filter(k=>FEAT[k]);
+  items.forEach((k,i)=>T.push(setTimeout(()=>setMark(k,"ok"),750+i*150)));
+  const t1=750+items.length*150+700;
+  // pull back to everything learned so far (main land of each country, so far-away islands don't stretch it)
+  const all=learnedBefore.concat(items).filter(k=>FEAT[k]&&FEAT[k].type!=="sub").map(k=>mainPart(FEAT[k].feature));
+  let wide=path.bounds({type:"FeatureCollection",features:all}); const pw=(wide[1][0]-wide[0][0])*.25+20, ph=(wide[1][1]-wide[0][1])*.25+20;
+  wide=[[wide[0][0]-pw,wide[0][1]-ph],[wide[1][0]+pw,wide[1][1]+ph]];
+  T.push(setTimeout(()=>{ frameTo(wide); $("qsub").textContent=learnedCountries()+" מתוך "+TOTAL+" מדינות כבר שלכם"; },t1));
+  T.push(setTimeout(fin,t1+2300));
+  setTimeout(()=>$("map").addEventListener("pointerdown",fin),300);
+}
+function startMiss(items,modes){
+  items=items.filter(id=>ITEMS[id]); if(!items.length) return;
+  S={type:"miss",items,title:"תרגול הטעויות",sub:items.length+(items.length===1?" פריט":" פריטים"),oneShot:false,modes,introKey:null,frame:null,perItemFrame:true};
+  begin(null);
 }
 
 /* =============================== MODAL & HOME =============================== */
@@ -1807,29 +1859,36 @@ function arenaCard(){
 function note(icon,color,title,text,btn){ return `<div class="note"><span class="ico" style="background:${color}">${icon}</span><span class="t"><b>${title}</b>${text}</span>${btn||""}</div>`; }
 /* small region maps for pack rows: drawn once per pack and state on a canvas, kept as images */
 const THUMB={}; let geoB=null;
+function countryThumb(id){ const k=id+":x"; return THUMB[k]?`<img class="thumb" alt="" src="${THUMB[k]}">`:`<img class="thumb" alt="" data-thumb="${k}">`; }
 function thumbImg(id,st){ const k=id+":"+st; return THUMB[k]?`<img class="thumb" alt="" src="${THUMB[k]}">`:`<img class="thumb" alt="" data-thumb="${k}">`; }
 function mainPart(f){ const g=f.geometry; if(!g||g.type!=="MultiPolygon") return f; let best=null,ba=-1;
   for(const c of g.coordinates){ const a=d3.geoArea({type:"Polygon",coordinates:c}); if(a>ba){ ba=a; best=c; } } return {type:"Feature",geometry:{type:"Polygon",coordinates:best}}; }
 function drawThumb(k){
-  const [id,st]=k.split(":"), ch=CH[id]; if(!ch) return null;
+  const [id,st]=k.split(":"), one=st==="x", ch=one?{items:[id]}:CH[id]; if(!ch||(one&&!FEAT[id])) return null;
   if(!geoB){ geoB={}; for(const key in FEAT){ const F=FEAT[key]; if(F.feature) geoB[key]=d3.geoBounds(F.feature); } }
   const own=ch.items.filter(i=>FEAT[i]&&FEAT[i].feature);
   let parts=own.map(i=>({i,f:mainPart(FEAT[i].feature)})); parts.forEach(p=>p.a=d3.geoArea(p.f));
   const tot=parts.reduce((s,p)=>s+p.a,0); if(parts.length>2) parts=parts.filter(p=>p.a<=5*(tot-p.a)||parts.length===1);
   const S=96, cv=document.createElement("canvas"); cv.width=cv.height=S; const cx=cv.getContext("2d");
-  const pr=d3.geoNaturalEarth1().rotate([-11,0]).fitExtent([[12,12],[S-12,S-12]],{type:"FeatureCollection",features:parts.map(p=>p.f)});
+  // never closer than a few degrees across, so a small country still shows its neighbours
+  let fitObj={type:"FeatureCollection",features:parts.map(p=>p.f)};
+  const gb=d3.geoBounds(fitObj), span=one?16:7;
+  if(gb[0][0]<=gb[1][0]&&Math.max(gb[1][0]-gb[0][0],gb[1][1]-gb[0][1])<span){ const c=d3.geoCentroid(fitObj), h=span/2; fitObj={type:"MultiPoint",coordinates:[[c[0]-h,c[1]-h],[c[0]+h,c[1]+h]]}; }
+  const pr=d3.geoNaturalEarth1().rotate([-11,0]).fitExtent([[12,12],[S-12,S-12]],fitObj);
   const path=d3.geoPath(pr,cx);
   // which features can be in view: the corners of the canvas back on the globe
   const pts=[[0,0],[S/2,0],[S,0],[S,S/2],[S,S],[S/2,S],[0,S],[0,S/2],[S/2,S/2]].map(p=>pr.invert(p)).filter(p=>p&&isFinite(p[0]));
   let lo0=Math.min(...pts.map(p=>p[0])),lo1=Math.max(...pts.map(p=>p[0])),la0=Math.min(...pts.map(p=>p[1])),la1=Math.max(...pts.map(p=>p[1]));
   if(pts.length<9){ lo0=-180; lo1=180; la0=-90; la1=90; }
-  const lock=st==="locked", col=st==="done"?"#23955a":lock?"#b7c1cb":"#ff6b2c";
+  const lock=st==="locked", col=one?"#d6453d":st==="done"?"#23955a":lock?"#b7c1cb":"#ff6b2c";
   cx.fillStyle=lock?"#eef1f4":"#cfe3f0"; cx.fillRect(0,0,S,S); cx.lineJoin="round";
   const inView=b=>{ if(b[1][1]<la0||b[0][1]>la1) return false; if(b[0][0]>b[1][0]) return true; return !(b[1][0]<lo0||b[0][0]>lo1); };
   const mine=new Set(own);
   for(const key in FEAT){ const F=FEAT[key]; if(!F.feature||mine.has(key)||F.type==="sub"||!inView(geoB[key])) continue;
     cx.beginPath(); path(F.feature); cx.fillStyle=lock?"#e2e6ea":"#ffffff"; cx.fill(); cx.strokeStyle=lock?"#cfd5db":"#9aa6b2"; cx.lineWidth=.8; cx.stroke(); }
-  for(const key of own){ cx.beginPath(); path(FEAT[key].feature); cx.fillStyle=col; cx.fill(); cx.strokeStyle="#fff"; cx.lineWidth=1; cx.stroke(); }
+  for(const key of own){ cx.beginPath(); path(FEAT[key].feature); cx.fillStyle=col; cx.fill(); cx.strokeStyle="#fff"; cx.lineWidth=1; cx.stroke();
+    // a country too small to see gets a ring around it
+    if(one&&path.area(FEAT[key].feature)<40){ const c=pr(d3.geoCentroid(FEAT[key].feature)); if(c){ cx.beginPath(); cx.arc(c[0],c[1],9,0,7); cx.strokeStyle=col; cx.lineWidth=3; cx.stroke(); } } }
   try{ return cv.toDataURL("image/png"); }catch(e){ return null; }
 }
 function fillThumbs(root){
@@ -1842,7 +1901,7 @@ function fillThumbs(root){
 function row(cls,ic,name,small,right,attrs){ ic=ICON_OF[ic]||ic; if(String(ic).startsWith("<img")) return `<button class="row ${cls}" ${attrs||""}>${ic}<span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; return `<button class="row ${cls}" ${attrs||""}><span class="ic">${ic}</span><span class="nm"><b>${name}</b><small>${small}</small></span>${right||""}</button>`; }
 function dots(id){ const lv=chunkLevel(id), av=chunkAvail(id);
   const txt=lv>=4?"הושלם":!av?"נעול":lv?"עכשיו: "+MODES[lv+1].n:"מתחילים בחקירה";
-  return `<span class="steps"><span class="sg">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span><small>${txt}</small></span>`; }
+  return `<span class="stp"><span class="sg">${[1,2,3,4].map(m=>`<i class="${m<=lv?"on":""}"></i>`).join("")}</span><small>${txt}</small></span>`; }
 function chunkRow(c){
   const done=chunkDone(c.id), av=chunkAvail(c.id), st=done?"done":av?"avail":"locked";
   return row(st, c.id==="s0"?(done?"✓":av?"▶":"🔒"):thumbImg(c.id,st), c.title, c.items.length+" "+(c.id==="s0"?"פריטים":"מדינות"), dots(c.id), `data-chunk="${c.id}"`);
