@@ -1064,7 +1064,7 @@ function onFeat(k,ev){
     tip(featName(k)+(F.type==="country"?" <small>(לא בחבילה הזו)</small>":""),1600); return;
   }
   if(S.locked&&nudgeCont()) return;
-  if(S.locked||S.qmode!==3){ tip(featName(k),1300); return; }
+  if(S.locked||S.qmode!==3){ tip(featName(k),1300); if(k!==S.cur&&marks[k]!=="hl") peek(k); return; }
   const it=ITEMS[S.cur];
   if(it.kind==="ocean"||it.kind==="sea"){ tip("זו יבשה – מחפשים "+(it.kind==="sea"?"ים":"אוקיינוס")+", געו במים",1600); return; }
   if(it.kind==="cont"){
@@ -1090,6 +1090,11 @@ function onFeat(k,ev){
   }
   else revealLocate(it,k);
 }
+/* a country tapped just to see what it is (not the answer): light yellow for 4 seconds */
+const peekT={};
+function peek(k){ const F=FEAT[k]; if(!F) return; const els=[F.el,F.mk].filter(Boolean);
+  els.forEach(el=>el.classList.add("peek")); clearTimeout(peekT[k]);
+  peekT[k]=setTimeout(()=>{ els.forEach(el=>el.classList.remove("peek")); delete peekT[k]; },4000); }
 function revealLocate(it,k){
   if(!isGeo(it)){
     if(it.kind==="cont") for(const x in FEAT) if(FEAT[x].cont===it.cont) setMark(x,"hl");
