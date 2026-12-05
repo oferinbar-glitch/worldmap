@@ -1712,7 +1712,7 @@ function finish(){
     const grid=S.items.map(id=>S.first[id]?"🟩":"🟥").join("");
     P.daily=P.daily||{}; P.daily[S.dayKey]={score:correct,grid,v:legacyDay(S.dayKey)?0:2}; save(); pairPush(true).then(pairPull);
     const mt=P.mate&&P.mate.daily&&P.mate.daily[S.dayKey];
-    html=`<div class="big">${correct>=S.items.length-1?"🏆":correct>=S.items.length*.7?"🎉":"🗺️"}</div><p class="score">${correct}/${S.items.length}</p>${tilesHTML(grid,false,true)}${mt?`<p style="text-align:center;margin-bottom:4px;color:var(--mate);font-weight:600">${esc(partnerName())}: ${mt.score}/10</p>${tilesHTML(mt.grid,false,true)}`:""}<p style="text-align:center">אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
+    html=`<div class="big">${correct>=S.items.length-1?"🏆":correct>=S.items.length*.7?"🎉":"🗺️"}</div><p class="score">${correct}/${S.items.length}</p>${tilesHTML(grid,false,true)}${mt?`<p style="text-align:center;margin-bottom:4px;color:var(--mate);font-weight:600">${esc(partnerName())}: ${mt.score}/${[...mt.grid].filter(c=>c==="🟩"||c==="🟥").length}</p>${tilesHTML(mt.grid,false,true)}`:""}<p style="text-align:center">אתגר חדש מחר.${pairOn()?"":" שלחו את התוצאה – ותראו מי מוביל היום."}</p>${mistakes}<button class="btn" id="shr" style="background:#25D366">שיתוף התוצאה</button><div class="gap"></div>`;
   } else if(S.type==="world"){
     pass=pct>=90; const prev=P.exams.world||{}; P.exams.world={pass:prev.pass||pass,best:Math.max(prev.best||0,pct)}; save();
     html=`<div class="big">${pass?"🌍":"🗺️"}</div><p class="score">${pct}%</p><h2 style="text-align:center">${pass?"אתם קוראים מפה עיוורת!":"כמעט שם"}</h2><p>${correct} מתוך ${total} מדינות. ${pass?"הישג אמיתי.":"הטעויות נכנסו לחזרה היומית."} סגרו את החלון כדי לראות את המפה הצבועה.</p>${mistakes}`;
@@ -2289,7 +2289,7 @@ function mateCard(){
   if(!m) return `<div class="review" style="background:#f3effb;border-color:#d8cdf0"><span style="font-size:24px">👫</span><span class="t"><b>${pn}</b><br>${P.pairErr?esc(P.pairErr)+" · ":""}מחכה לחיבור של ${pn} עם אותו קוד (<b>${esc(P.pair)}</b>)</span></div>`;
   const dk=dayKey(), mine=P.daily&&P.daily[dk], theirs=m.daily&&m.daily[dk];
   let today;
-  if(theirs&&mine) today=`היום: <b>${theirs.score}/10</b> <span style="letter-spacing:1px">${esc(theirs.grid)}</span>`;
+  if(theirs&&mine) today=`היום: <b>${theirs.score}/${[...theirs.grid].filter(c=>c==="🟩"||c==="🟥").length}</b> <span style="letter-spacing:1px">${esc(theirs.grid)}</span>`;
   else if(theirs) today=`כבר שיחק/ה היום – התוצאה תיחשף אחרי שתשחק/י`;
   else today=`עוד לא שיחק/ה היום`;
   const [me,them,tie]=h2hCount(m);
